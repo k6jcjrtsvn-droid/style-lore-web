@@ -6,14 +6,14 @@
    weights and a handful of ids -- about 300 bytes -- instead of the 565
    KB a fully baked avatar packs to.
 
-   Layout: 'AVB1', uint32 header length, a JSON header, then the blocks
+   Layout: 'AVB2', uint32 header length, a JSON header, then the blocks
    back to back. Every block starts on a 4-byte boundary so the client
    can take typed-array views straight onto the buffer with no copying."""
 import json, struct, sys, os, gzip
 sys.path.insert(0, '/home/claude/mh')
 import build_avatar as BA, kibbe, sliders
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/cine/avatar-base-v1.bin'
+OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/cine/avatar-base-v2.bin'
 
 # ---- which targets can the app reach? --------------------------------
 MACRO = ['caucasian-female-young', 'african-female-young', 'asian-female-young',
@@ -22,7 +22,7 @@ names = set('macrodetails/' + m for m in MACRO)
 for fam in ('dramatic', 'natural', 'classic', 'gamine', 'romantic'):
     for path, w in kibbe.shape_for({fam: 1.0}):
         names.add(path)
-# every target the twelve body sliders and fifteen face sliders can reach
+# every target the editor's sliders can reach
 names.update(sliders.all_targets())
 for t in getattr(kibbe, 'TYPES', []):
     tid = t['id'] if isinstance(t, dict) else t
@@ -132,19 +132,33 @@ keep = set(src) | set(hids)
 tmeta = []
 tdata = bytearray()
 SCALE = 2048.0
+# The vertex index used to be a uint32 per entry, and the entries of a
+# target are in ascending order, so three of those four bytes were the
+# same three bytes over and over. Storing the GAP from the previous
+# index instead fits in a uint16 -- the whole mesh is under 20k vertices
+# -- and takes the entry from 10 bytes to 8. That is a fifth off the
+# block before compression and close to half off after it, which is what
+# paid for going from 136 targets to 411.
+#
+# An entry whose three deltas all round to zero moves nothing. It was
+# being downloaded anyway; now it is dropped.
+STRIDE = 8
 for name in names:
     fn = 'targets/' + name + '.target'
     if not os.path.exists(fn):
         tmeta.append({'name': name, 'off': len(tdata), 'count': 0}); continue
-    start = len(tdata); cnt = 0
+    start = len(tdata); cnt = 0; prev = 0
     for line in open(fn):
         line = line.strip()
         if not line or line[0] == '#': continue
         q = line.split(); i = int(q[0])
         if i not in keep: continue
-        tdata += struct.pack('<I', i)
-        for d in (float(q[1]), float(q[2]), float(q[3])):
-            tdata += struct.pack('<h', max(-32768, min(32767, int(round(d*SCALE)))))
+        d = [max(-32768, min(32767, int(round(float(x)*SCALE)))) for x in q[1:4]]
+        if not (d[0] or d[1] or d[2]): continue
+        gap = i - prev
+        assert 0 <= gap <= 65535, 'index gap %d does not fit a uint16' % gap
+        tdata += struct.pack('<H', gap); prev = i
+        for x in d: tdata += struct.pack('<h', x)
         cnt += 1
     tmeta.append({'name': name, 'off': start, 'count': cnt})
 add('targets', tdata)
@@ -155,14 +169,24 @@ add('targets', tdata)
 # at a browser-side table invented target names that do not exist, and
 # every family rendered the same body because every weight was dropped.
 header = {
-    'v': 1, 'n': n, 'indexBytes': 2 if n <= 65535 else 4,
+    'v': 2, 'n': n, 'indexBytes': 2 if n <= 65535 else 4,
+    'targetStride': STRIDE, 'targetIndex': 'delta16',
     'kibbe': {'family': kibbe.FAMILY, 'modYang': kibbe.MOD_YANG,
               'modYin': kibbe.MOD_YIN,
               'types': {k: v for k, v in kibbe.TYPES}},
-    'sliders': {'body': {k: [list(map(list, u)), list(map(list, d))]
-                         for k, (u, d) in sliders.BODY.items()},
-                'face': {k: [list(map(list, u)), list(map(list, d))]
-                         for k, (u, d) in sliders.FACE.items()}},
+    # Every slider: the up list, the down list, and where its neutral
+    # sits. The editor's whole layout travels with it -- tabs, group
+    # headings, order and labels -- so a slider added to sliders.py
+    # appears in the app without a line of JavaScript changing.
+    'sliders': {'body': {k: [list(map(list, e[0])), list(map(list, e[1])),
+                             (e[2] if len(e) > 2 else 0.5)]
+                         for k, e in sliders.BODY.items()},
+                'face': {k: [list(map(list, e[0])), list(map(list, e[1])),
+                             (e[2] if len(e) > 2 else 0.5)]
+                         for k, e in sliders.FACE.items()},
+                'tabs': [list(t) for t in sliders.TABS],
+                'groups': [[tab, grp, [list(k) for k in keys]]
+                           for tab, grp, keys in sliders.GROUPS]},
     'helpers': hgroups, 'hn': len(hids),
     'ref': {
         'shoulder': {str(k): int(v) for k, v in R['shoulder'].items()},
@@ -184,7 +208,7 @@ for key, data in blocks:
 hj = json.dumps(header, separators=(',', ':')).encode()
 pad = (-(8 + len(hj))) % 4
 hj += b' ' * pad
-out = bytearray(b'AVB1' + struct.pack('<I', len(hj)) + hj)
+out = bytearray(b'AVB2' + struct.pack('<I', len(hj)) + hj)
 for key, data in blocks:
     out += data
     out += b'\0' * ((-len(data)) % 4)

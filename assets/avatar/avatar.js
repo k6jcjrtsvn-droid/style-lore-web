@@ -8,7 +8,8 @@
 export async function loadBase(url){
   const buf = await (await fetch(url)).arrayBuffer();
   const dv = new DataView(buf);
-  if(String.fromCharCode(dv.getUint8(0),dv.getUint8(1),dv.getUint8(2),dv.getUint8(3)) !== 'AVB1')
+  const magic = String.fromCharCode(dv.getUint8(0),dv.getUint8(1),dv.getUint8(2),dv.getUint8(3));
+  if(magic !== 'AVB1' && magic !== 'AVB2')
     throw new Error('not an avatar bundle');
   const hlen = dv.getUint32(4, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen)));
@@ -22,8 +23,14 @@ export async function loadBase(url){
     : new Uint32Array(buf, iq.off, iq.len / 4);
   const uvQ = new Uint16Array(buf, uq.off, uq.len / 2);
   const src = new Uint32Array(buf, sq.off, sq.len / 4);
-  const tbuf = buf.slice(tq.off, tq.off + tq.len);   // own buffer: entries are 10 bytes,
-  const tdv = new DataView(tbuf);                     // so views would be misaligned
+  const tbuf = buf.slice(tq.off, tq.off + tq.len);   // own buffer: an entry is 8 or 10
+  const tdv = new DataView(tbuf);                     // bytes, so views would be misaligned
+  // AVB1 stored an absolute uint32 vertex index per entry. AVB2 stores
+  // the gap from the previous one as a uint16, which is two bytes less
+  // per entry and far more compressible -- the entries of a target are
+  // in ascending order, so the gaps are small numbers.
+  const tStride = head.targetStride || 10;
+  const tDelta  = head.targetIndex === 'delta16';
 
   const n = head.n;
   // base-mesh vertex id -> our vertex. part() dedupes, so this is 1:1.
@@ -72,7 +79,7 @@ export async function loadBase(url){
 
   return { head, n, index, uv, rest, back, tdv, byName, cls,
            hn, hrest, hback, helpers: head.helpers,
-           tScale: head.targetScale };
+           tStride, tDelta, tScale: head.targetScale };
 }
 
 /* mix: [[targetName, weight], ...] -- the same shape the Python pipeline
@@ -86,12 +93,15 @@ export function applyMix(B, mix, out, hout){
     if(!w) continue;
     const t = B.byName[name];
     if(!t) continue;
-    let p = t.off;
-    for(let e = 0; e < t.count; e++, p += 10){
-      const bi = B.tdv.getUint32(p, true);
-      const dx = B.tdv.getInt16(p+4, true) / B.tScale * w;
-      const dy = B.tdv.getInt16(p+6, true) / B.tScale * w;
-      const dz = B.tdv.getInt16(p+8, true) / B.tScale * w;
+    let p = t.off, bi = 0;
+    const st = B.tStride, dl = B.tDelta;
+    for(let e = 0; e < t.count; e++, p += st){
+      if(dl) bi += B.tdv.getUint16(p, true);
+      else   bi  = B.tdv.getUint32(p, true);
+      const q = p + (dl ? 2 : 4);
+      const dx = B.tdv.getInt16(q,   true) / B.tScale * w;
+      const dy = B.tdv.getInt16(q+2, true) / B.tScale * w;
+      const dz = B.tdv.getInt16(q+4, true) / B.tScale * w;
       const oi = bi < B.back.length ? B.back[bi] : -1;
       if(oi >= 0){ v[oi*3] += dx; v[oi*3+1] += dy; v[oi*3+2] += dz; }
       const hi = bi < B.hback.length ? B.hback[bi] : -1;
@@ -213,11 +223,18 @@ export function sliderMix(B, body, face){
   const take = (tbl, vals) => {
     if(!vals) return;
     for(const key in tbl){
-      const v = vals[key];
-      if(v == null) continue;
-      const d = (+v - 0.5) * 2;
+      const v = +vals[key];
+      if(vals[key] == null || !isFinite(v)) continue;
+      // Most sliders are a pair with their neutral in the middle. A few
+      // only add -- a face-shape blend has no opposite -- and those
+      // carry their own origin of 0, so the whole range is the blend.
+      const e = tbl[key];
+      const o = e.length > 2 && e[2] != null ? +e[2] : 0.5;
+      const d = v >= o ? (o < 1 ? (v - o) / (1 - o) : 0)
+                       : (o > 0 ? -(o - v) / o : 0);
       if(Math.abs(d) < 0.02) continue;
-      const list = d > 0 ? tbl[key][0] : tbl[key][1];
+      const list = d > 0 ? e[0] : e[1];
+      if(!list) continue;
       for(const [t, w] of list) out[t] = (out[t] || 0) + w * Math.abs(d);
     }
   };

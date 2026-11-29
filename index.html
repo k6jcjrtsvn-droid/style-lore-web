@@ -887,11 +887,52 @@
     padding:12px 14px; color:#eae6e0; }
   .fig3d-head h3{ margin:0; font-size:15px; font-weight:650; }
   .fig3d-stage{ flex:1; display:flex; align-items:center; justify-content:center;
-    background:radial-gradient(120% 90% at 50% 18%, #222733 0%, #14161a 72%); }
-  .fig3d-stage canvas{ display:block; touch-action:none; max-width:100%; height:auto; }
+    overflow:hidden; background:radial-gradient(120% 90% at 50% 18%, #222733 0%, #14161a 72%); }
+  .fig3d-stage canvas{ display:block; touch-action:none; max-width:100%; max-height:100%; }
   .fig3d-note{ color:#9aa0a9; font-size:12px; text-align:center; padding:0 18px 16px; }
   .fig3d-btn{ font:inherit; font-size:13px; color:#eae6e0; background:#232832;
     border:1px solid #2e333c; border-radius:8px; padding:7px 12px; cursor:pointer; }
+  .fig3d-btn:disabled{ opacity:.45; cursor:default; }
+  /* ---- the studio: the figure, and every slider that shapes it ----- */
+  .fig3d-wrap{ flex:1 1 auto; display:flex; flex-direction:column; min-height:0; }
+  .fig3d-wrap .fig3d-stage{ flex:1 1 44%; min-height:180px; }
+  .std-panel{ flex:1 1 56%; display:flex; flex-direction:column; min-height:0;
+    background:#191c22; border-top:1px solid #272c35; }
+  .std-tabs{ display:flex; flex:0 0 auto; gap:6px; padding:10px 12px 8px; overflow-x:auto;
+    scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .std-tabs::-webkit-scrollbar{ display:none; }
+  .std-tab{ flex:0 0 auto; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer;
+    color:#9aa0a9; background:#20242c; border:1px solid #2b313b; border-radius:999px;
+    padding:7px 13px; white-space:nowrap; }
+  .std-tab.is-on{ background:#eae6e0; color:#14161a; border-color:#eae6e0; }
+  .std-body{ flex:1 1 auto; overflow-y:auto; -webkit-overflow-scrolling:touch;
+    padding:0 14px 18px; }
+  .std-group{ margin:0; }
+  .std-group > summary{ list-style:none; cursor:pointer; display:flex; align-items:center;
+    justify-content:space-between; gap:8px; padding:11px 0 8px; border-bottom:1px solid #23272f;
+    color:#cfd3d9; font-size:11px; letter-spacing:.1em; text-transform:uppercase; font-weight:700; }
+  .std-group > summary::-webkit-details-marker{ display:none; }
+  .std-group > summary::after{ content:"+"; color:#6f7682; font-size:15px; line-height:1; }
+  .std-group[open] > summary::after{ content:"\2212"; }
+  .std-slider{ display:block; padding:9px 0 3px; }
+  .std-slider > span{ display:flex; justify-content:space-between; gap:10px;
+    font-size:12.5px; color:#b9bec6; padding-bottom:2px; }
+  .std-slider b{ font-weight:600; color:#767c86; font-variant-numeric:tabular-nums; }
+  .std-frame{ display:flex; flex:0 0 auto; gap:6px; padding:0 12px 8px; }
+  .std-frame button{ flex:1; font:inherit; font-size:11.5px; font-weight:600; cursor:pointer;
+    color:#9aa0a9; background:#20242c; border:1px solid #2b313b; border-radius:7px; padding:6px 4px; }
+  .std-frame button.is-on{ color:#14161a; background:#b9bec6; border-color:#b9bec6; }
+  .std-slider input[type=range]{ width:100%; margin:0; accent-color:#c9a227;
+    touch-action:pan-y; }
+  .std-tools{ display:flex; flex:0 0 auto; gap:8px; padding:9px 12px;
+    border-top:1px solid #23272f; background:#16191f; }
+  .std-tools .fig3d-btn{ flex:1; text-align:center; font-size:12.5px; padding:8px 6px; }
+  .std-sub{ color:#8d939c; font-size:11.5px; margin:8px 0 2px; }
+  @media (min-width:880px){
+    .fig3d-wrap{ flex-direction:row; }
+    .fig3d-wrap .fig3d-stage{ flex:1 1 auto; min-height:0; }
+    .std-panel{ flex:0 0 392px; border-top:0; border-left:1px solid #272c35; }
+  }
   .fig-edit-preview{ flex:0 0 auto; background:var(--paper-raised); border:1px solid var(--line-soft);
     border-radius:var(--radius-m); padding:6px; }
   .fig-edit-controls{ flex:1; min-width:0; }
@@ -2100,14 +2141,31 @@ function normalizeFigure(raw, kibbeTypeId, families){
     if(!isFinite(n)) return null;
     return Math.max(0, Math.min(1, n));
   };
-  const body = Object.assign({}, base.body);
-  if(raw.body && typeof raw.body === "object"){
-    BODY_SLIDERS.forEach(s => { const n = num(raw.body[s.id]); if(n !== null) body[s.id] = n; });
-  }
-  const face = Object.assign({}, base.face);
-  if(raw.face && typeof raw.face === "object"){
-    FACE_SLIDERS.forEach(s => { const n = num(raw.face[s.id]); if(n !== null) face[s.id] = n; });
-  }
+  /* The studio has far more sliders than the drawing reads, and which
+     ones exist is decided by the avatar bundle rather than by this file,
+     so the names cannot be checked against a list here. They are only
+     ever used as a slider position and a morph weight, and a name the
+     renderer does not know is dropped on the floor there -- so what has
+     to be enforced is the shape: a plain id, a number in 0..1, and a
+     bounded count, because this object came off the network and is
+     rendered in other people's browsers. */
+  const SLIDER_ID = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
+  const sliders = (src, known) => {
+    const out = {};
+    known.forEach(k => { const n = num(src && src[k.id]); if(n !== null) out[k.id] = n; });
+    if(!src || typeof src !== "object") return out;
+    let n = 0;
+    for(const k in src){
+      if(out[k] !== undefined || !SLIDER_ID.test(k)) continue;
+      const v = num(src[k]);
+      if(v === null) continue;
+      out[k] = v;
+      if(++n >= 240) break;
+    }
+    return out;
+  };
+  const body = Object.assign({}, base.body, sliders(raw.body, BODY_SLIDERS));
+  const face = Object.assign({}, base.face, sliders(raw.face, FACE_SLIDERS));
   // Drawn clothing the person picked, as opposed to photographed pieces
   // out of their own closet. Both can be worn; a real photo wins the slot.
   const wear = (raw.wear && typeof raw.wear === "object") ? {} : Object.assign({}, base.wear);
@@ -4090,11 +4148,29 @@ function WearTab({ fig, pieces, onChange }){
 /* The same figure, in 3D. Nothing here is downloaded until the view is
    opened: three.js, the base bundle and the skin maps come to about
    3.7 MB, and most people will never ask for them. */
-function Figure3D({ figure, kibbeTypeId, onClose }){
+/* The ids the figure has always carried. The 2D drawing reads these by
+   name, so they stay on a saved figure even when they sit at neutral;
+   everything the studio added is only written once it has been moved,
+   which is what keeps a saved figure a few hundred bytes. */
+const FIGURE_CORE_KEYS = new Set(
+  BODY_SLIDERS.map(x => x.id).concat(FACE_SLIDERS.map(x => x.id)));
+
+/* The studio.
+
+   One 3D figure and every slider that shapes it. The slider list is NOT
+   written here: it travels in the avatar bundle next to the morph
+   targets it drives, so there is exactly one table and the editor cannot
+   drift out of step with what the renderer can actually do. Tabs, group
+   headings, labels and order all come from the same place. */
+function Figure3D({ figure, kibbeTypeId, onClose, onChange, pieces, palette }){
   const hostRef = useRef(null);
   const viewRef = useRef(null);
+  const slowRef = useRef(0);
   const [status, setStatus] = useState("loading");
   const [ms, setMs] = useState(0);
+  const [meta, setMeta] = useState(null);
+  const [tab, setTab] = useState("body");
+  const sculpt = typeof onChange === "function";
   useBackClose(onClose);
 
   useEffect(() => {
@@ -4102,19 +4178,34 @@ function Figure3D({ figure, kibbeTypeId, onClose }){
     const host = hostRef.current;
     if(!host) return;
     const canvas = document.createElement("canvas");
-    const w = Math.min(window.innerWidth - 24, 420);
-    const h = Math.min(Math.round(window.innerHeight * 0.62), 720);
+    const box = () => {
+      const r = host.getBoundingClientRect();
+      return [Math.max(160, Math.round(r.width) - 8),
+              Math.max(180, Math.round(r.height) - 8)];
+    };
+    let [w, h] = box();
     canvas.style.width = w + "px"; canvas.style.height = h + "px";
     host.appendChild(canvas);
+    let ro = null;
     import("/assets/avatar/view.js").then(mod => {
       if(dead) return;
       return mod.mount(canvas, { width:w, height:h,
-        assets:"/assets/avatar/", bundle:"/assets/avatar-base-v1.bin" });
+        assets:"/assets/avatar/", bundle:"/assets/avatar-base-v2.bin" });
     }).then(v => {
       if(dead || !v){ if(v) v.dispose(); return; }
       viewRef.current = v;
+      setMeta(v.meta || null);
       setMs(Math.round(v.update(figure, kibbeTypeId)));
       setStatus("ok");
+      // the studio gives the figure whatever room is left over, and that
+      // changes when a tab opens or the phone is turned sideways
+      if(v.resize && window.ResizeObserver){
+        ro = new ResizeObserver(() => {
+          const [nw, nh] = box();
+          if(Math.abs(nw - w) > 4 || Math.abs(nh - h) > 4){ w = nw; h = nh; v.resize(w, h); }
+        });
+        ro.observe(host);
+      }
     }).catch(err => {
       if(dead) return;
       setStatus("error");
@@ -4137,6 +4228,8 @@ function Figure3D({ figure, kibbeTypeId, onClose }){
     canvas.addEventListener("pointercancel", up);
     return () => {
       dead = true;
+      if(ro) ro.disconnect();
+      clearTimeout(slowRef.current);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
@@ -4146,23 +4239,164 @@ function Figure3D({ figure, kibbeTypeId, onClose }){
     };
   }, []);
 
-  // rebuilding is ~150ms, so it can follow the sliders directly
+  /* A slider has to answer while the thumb is still moving, so every
+     change rebuilds without the occlusion pass -- and then, a quarter of
+     a second after the last one, rebuilds properly. Dragging a slider
+     therefore costs one good render, not one per frame. */
   useEffect(() => {
     if(status !== "ok" || !viewRef.current) return;
-    setMs(Math.round(viewRef.current.update(figure, kibbeTypeId)));
+    viewRef.current.update(figure, kibbeTypeId, { fast: true });
+    clearTimeout(slowRef.current);
+    slowRef.current = setTimeout(() => {
+      if(viewRef.current) setMs(Math.round(viewRef.current.update(figure, kibbeTypeId)));
+    }, 260);
+    return () => clearTimeout(slowRef.current);
   }, [figure, kibbeTypeId, status]);
+
+  // which table a slider lives in, and where its neutral sits
+  const where = useMemo(() => {
+    const w = {};
+    if(meta){
+      for(const k in (meta.body || {})) w[k] = "body";
+      for(const k in (meta.face || {})) w[k] = "face";
+    }
+    return w;
+  }, [meta]);
+  const originOf = k => {
+    const g = where[k], t = g && meta[g] && meta[g][k];
+    return (t && t.length > 2 && t[2] != null) ? +t[2] : 0.5;
+  };
+  const valueOf = k => {
+    const v = ((figure || {})[where[k]] || {})[k];
+    return v == null ? originOf(k) : Math.max(0, Math.min(1, +v));
+  };
+  const writeMany = pairs => {
+    const next = { body: Object.assign({}, figure.body), face: Object.assign({}, figure.face) };
+    for(const [k, v] of pairs){
+      const g = where[k]; if(!g) continue;
+      if(v == null || (Math.abs(v - originOf(k)) < 0.005 && !FIGURE_CORE_KEYS.has(k)))
+        next[g][k] = FIGURE_CORE_KEYS.has(k) ? originOf(k) : undefined;
+      else next[g][k] = v;
+      if(next[g][k] === undefined) delete next[g][k];
+    }
+    onChange(Object.assign({}, figure, next));
+  };
+  const setSlider = (k, v) => writeMany([[k, v]]);
+
+  /* The camera follows the work. Editing a nostril while the figure is
+     a hundred pixels tall is not editing a nostril. */
+  const [shot, setShot] = useState("full");
+  useEffect(() => {
+    if(status !== "ok" || !viewRef.current || !viewRef.current.setFrame) return;
+    viewRef.current.setFrame(shot);
+  }, [shot, status]);
+  useEffect(() => {
+    if(tab === "body") setShot("full");
+    else if(tab === "__wear" || tab === "__look") setShot(t => t === "head" ? "torso" : t);
+    else setShot("head");
+  }, [tab]);
+
+  const tabs = useMemo(() => {
+    const out = (meta && meta.tabs ? meta.tabs : []).map(t => ({ id:t[0], name:t[1] }));
+    if(!out.length) return out;
+    return out.concat([{ id:"__look", name:"Skin & hair" }, { id:"__wear", name:"Clothes" }]);
+  }, [meta]);
+  const groups = useMemo(
+    () => (meta && meta.groups ? meta.groups : []).filter(g => g[0] === tab),
+    [meta, tab]);
+  const tabKeys = useMemo(
+    () => groups.reduce((a, g) => a.concat(g[2].map(k => k[0])), []),
+    [groups]);
+
+  const randomise = () => {
+    const bell = () => (Math.random() + Math.random() + Math.random()) / 3;
+    writeMany(tabKeys.map(k => {
+      const o = originOf(k);
+      if(o <= 0) return [k, Math.random() < 0.22 ? Math.round(bell() * 70) / 100 : 0];
+      return [k, Math.max(0, Math.min(1, o + (bell() - 0.5) * 0.74))];
+    }));
+  };
+  const resetTab = () => writeMany(tabKeys.map(k => [k, null]));
+
+  const slider = (key, label) => {
+    const o = originOf(key), v = valueOf(key);
+    // shown as a signed number so the middle reads as the middle
+    const pct = o > 0 ? Math.round((v - o) / (v >= o ? (1 - o) : o) * 100)
+                      : Math.round(v * 100);
+    return e("label", { className:"std-slider", key:key },
+      e("span", null, e("span", null, label),
+        e("b", null, pct === 0 ? "" : (pct > 0 && o > 0 ? "+" : "") + pct)),
+      e("input", { type:"range", min:0, max:1000, step:1,
+        value: Math.round(v * 1000),
+        onChange: ev => setSlider(key, Number(ev.target.value) / 1000),
+        onDoubleClick: () => setSlider(key, null),
+        "aria-label": label })
+    );
+  };
+
+  const panel = !sculpt ? null
+    : e("div", { className:"std-panel" },
+        e("div", { className:"std-tabs", role:"tablist" },
+          tabs.map(t => e("button", { key:t.id, type:"button", role:"tab",
+            "aria-selected": tab === t.id,
+            className:"std-tab" + (tab === t.id ? " is-on" : ""),
+            onClick:() => setTab(t.id) }, t.name))
+        ),
+        e("div", { className:"std-frame" },
+          [["head", "Face"], ["torso", "Upper body"], ["full", "Head to toe"]].map(f =>
+            e("button", { key:f[0], type:"button",
+              className: shot === f[0] ? "is-on" : "",
+              onClick:() => setShot(f[0]) }, f[1]))
+        ),
+        e("div", { className:"std-body" },
+          tab === "__look"
+            ? e("div", null,
+                e("p", { className:"std-sub" }, "Skin"),
+                e(Swatches, { list:SKIN_TONES, value:figure.skin,
+                  onPick:v => onChange(Object.assign({}, figure, { skin:v })), label:"Skin tone" }),
+                e("p", { className:"std-sub" }, "Hair"),
+                e(Chips, { list:HAIR_STYLES, value:figure.hair,
+                  onPick:v => onChange(Object.assign({}, figure, { hair:v })), label:"Hair style" }),
+                e(Swatches, { list:HAIR_COLORS, value:figure.hairColor,
+                  onPick:v => onChange(Object.assign({}, figure, { hairColor:v })), label:"Hair colour" }),
+                e("p", { className:"std-sub" }, "Eyes"),
+                e(Swatches, { list:EYE_COLORS, value:figure.eyes,
+                  onPick:v => onChange(Object.assign({}, figure, { eyes:v })), label:"Eye colour" })
+              )
+            : tab === "__wear"
+            ? e(WearTab, { fig:figure, pieces:pieces, onChange:onChange })
+            : groups.length
+            ? groups.map((g, i) => e("details", { className:"std-group", key:g[1], open:i === 0 },
+                e("summary", null, g[1]),
+                g[2].map(k => slider(k[0], k[1]))))
+            : e("p", { className:"std-sub" }, "Loading the sliders…")
+        ),
+        tab === "__look" || tab === "__wear" ? null
+          : e("div", { className:"std-tools" },
+              e("button", { type:"button", className:"fig3d-btn", onClick:randomise,
+                disabled:!tabKeys.length }, "Surprise me"),
+              e("button", { type:"button", className:"fig3d-btn", onClick:resetTab,
+                disabled:!tabKeys.length }, "Reset this tab")
+            )
+      );
 
   return e("div", { className:"fig3d-backdrop", role:"dialog", "aria-modal":"true" },
     e("div", { className:"fig3d-head" },
-      e("h3", null, "Your figure in 3D"),
+      e("h3", null, sculpt ? "Studio" : "Your figure in 3D"),
       e("button", { type:"button", className:"fig3d-btn", onClick:onClose }, "Done")
     ),
-    e("div", { className:"fig3d-stage", ref:hostRef }),
-    e("p", { className:"fig3d-note" },
-      status === "loading" ? "Building your figure\u2026"
+    e("div", { className:"fig3d-wrap" },
+      e("div", { className:"fig3d-stage", ref:hostRef }),
+      panel
+    ),
+    sculpt ? null : e("p", { className:"fig3d-note" },
+      status === "loading" ? "Building your figure…"
       : status === "error" ? "This device could not open the 3D view. Your figure is unchanged."
       : "Drag to turn her all the way round. Built in " + ms + " ms."
-    )
+    ),
+    sculpt && status !== "ok" ? e("p", { className:"fig3d-note" },
+      status === "error" ? "This device could not open the studio. Your figure is unchanged."
+                         : "Building your figure…") : null
   );
 }
 
@@ -4190,7 +4424,7 @@ function FigureEditor({ figure, kibbeTypeId, palette, pieces, onChange, onSave, 
                            label:"Your figure" }),
           e("button", { type:"button", className:"btn-text",
                         style:{ padding:"6px 0 0", width:"100%" },
-                        onClick:() => setShow3d(true) }, "See her in 3D")
+                        onClick:() => setShow3d(true) }, "Open the studio")
         ),
         e("div", { className:"fig-edit-controls" },
           e("div", { className:"fig-tabs", role:"tablist" },
@@ -4248,6 +4482,7 @@ function FigureEditor({ figure, kibbeTypeId, palette, pieces, onChange, onSave, 
       e("button", { className:"btn btn-accent btn-block", onClick:onSave, disabled:busy },
         busy ? "Saving\u2026" : "Save figure"),
       show3d ? e(Figure3D, { figure:fig, kibbeTypeId:kibbeTypeId,
+                             onChange:onChange, pieces:pieces, palette:palette,
                              onClose:() => setShow3d(false) }) : null
     )
   );

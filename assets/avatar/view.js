@@ -520,7 +520,7 @@ export async function mount(canvas, opts){
        which is the opposite of hair and was most of why the first pass
        looked like strips of tape. */
     tex('skin_rough.png'), tex('hair_strand.png', true, { flipY:true, crisp:true }),
-    loadBase(o.bundle || './assets/avatar-base-v1.bin'),
+    loadBase(o.bundle || './assets/avatar-base-v2.bin'),
   ]);
   const SK = { mask, warm, normal, rough };
   const PORE = detailNormal(THREE, 'skin', 5);
@@ -529,6 +529,12 @@ export async function mount(canvas, opts){
   FABRIC.repeat.set(115, 115);
 
   let group = null, yaw = .30, pitch = 0, raf = 0, alive = true;
+  /* The figure hangs off a pivot so that turning and tilting happen
+     about whatever the camera is looking at. Rotating about the FEET is
+     fine for a full-length view and useless the moment the camera is
+     close on a face: a few degrees of tilt and the head leaves the
+     frame entirely. */
+  let pivot = null, frameMode = 'full', bbMinY = 0, bbCx = 0, bbCz = 0;
   let refSpan = 0;
   let only = null;   // isolation: draw one part on its own
   const eyeball = makeEye(THREE);
@@ -664,7 +670,7 @@ export async function mount(canvas, opts){
     Bd2.adj = Bd.adj;        // the adjacency is the same mesh; build it once
     const nrm = bodyNormals(Bd2, B.index);
 
-    if(group){ scene.remove(group); disposeTree(group); }
+    if(group){ if(group.parent) group.parent.remove(group); disposeTree(group); }
     group = new THREE.Group();
     const hairHex = HAIRC[fig.hairColor] || HAIRC.h2;
 
@@ -707,7 +713,11 @@ export async function mount(canvas, opts){
     /* The brows, as strands on the skin rather than as a smudge in the
        texture. They are built from the same positions and normals the
        body mesh uses, so they stay seated through every slider. */
-    add(buildBrows(body, nrm, eLs, eRs, 11), browMat(hairHex), 'brows', false);
+    // browThick is not a morph target -- the brows are strands -- so the
+    // slider reaches them here instead.
+    const browW = .55 + 1.05 * (fig.face && fig.face.browThick != null
+                                ? Math.max(0, Math.min(1, +fig.face.browThick)) : .5);
+    add(buildBrows(body, nrm, eLs, eRs, 11, { weight: browW }), browMat(hairHex), 'brows', false);
 
     // the eyes, from the morphed helper spheres
     for(const g of ['helper-l-eye', 'helper-r-eye']){
@@ -780,7 +790,6 @@ export async function mount(canvas, opts){
     const c0 = bb.getCenter(new THREE.Vector3());
     const span = bb.max.y - bb.min.y;
     group.position.set(-c0.x, -bb.min.y, -c0.z);
-    scene.add(group);
     /* Frame on a FIXED height, not on the figure's own. Fitting the
        camera to each figure normalises height straight back out -- the
        height slider moved the mesh and the picture never changed, which
@@ -789,11 +798,33 @@ export async function mount(canvas, opts){
        it. */
     if(!refSpan) refSpan = span;
     rig(refSpan);
-    const frame = refSpan * 1.06;
-    const dist = (frame*.56) / Math.tan(22*Math.PI/360);
-    cam.position.set(0, frame*.52, dist); cam.lookAt(0, frame*.52, 0);
+    bbMinY = bb.min.y; bbCx = c0.x; bbCz = c0.z;
+    if(!pivot){ pivot = new THREE.Group(); scene.add(pivot); }
+    pivot.add(group);
+    camFor();
     render();
     return performance.now() - t0;
+  }
+
+  /* Three framings, measured off the FIXED reference height rather than
+     the figure's own -- same reason the camera does not fit itself to
+     each figure: a height slider that moves the mesh and not the picture
+     is a height slider that does nothing. */
+  const FRAMES = { full:[1.060, .520], torso:[.520, .720], head:[.245, .920] };
+  function camFor(){
+    const S = refSpan || 1;
+    const f = FRAMES[frameMode] || FRAMES.full;
+    const h = S * f[0], y = S * f[1];
+    if(group) group.position.set(-bbCx, -bbMinY - y, -bbCz);
+    if(pivot) pivot.position.set(0, y, 0);
+    const dist = (h * .56) / Math.tan(22*Math.PI/360);
+    cam.position.set(0, y, dist); cam.lookAt(0, y, 0);
+  }
+  function setFrame(mode){
+    frameMode = FRAMES[mode] ? mode : 'full';
+    // a close framing tolerates more tilt than a full-length one
+    if(frameMode === 'full') pitch = Math.max(-.26, Math.min(.26, pitch));
+    camFor(); render();
   }
 
   let rigged = 0;
@@ -818,7 +849,7 @@ export async function mount(canvas, opts){
   }
   function render(){
     if(!alive) return;
-    if(group){ group.rotation.y = yaw; group.rotation.x = pitch; }
+    if(pivot){ pivot.rotation.y = yaw; pivot.rotation.x = pitch; }
     r.render(scene, cam);
   }
   function disposeTree(root){
@@ -832,7 +863,8 @@ export async function mount(canvas, opts){
     yaw += dx * .011;
     // a little tilt, firmly clamped: past about fifteen degrees a figure
     // standing on a shadow plane starts to look like it is falling over
-    if(dy) pitch = Math.max(-0.26, Math.min(0.26, pitch + dy * .006));
+    const lim = frameMode === 'full' ? 0.26 : 0.52;
+    if(dy) pitch = Math.max(-lim, Math.min(lim, pitch + dy * .006));
     render();
   }
   function setYaw(a){ yaw = a; render(); }
@@ -846,5 +878,22 @@ export async function mount(canvas, opts){
     r.dispose();
   }
   function setOnly(w){ only = w; }
-  return { update, spin, setYaw, setOnly, snapshot, dispose };
+
+  /* The canvas can change size -- the studio gives the figure the whole
+     window and the window can be turned sideways. */
+  function resize(w, h){
+    if(!(w > 0 && h > 0)) return;
+    canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+    r.setSize(w, h, false);
+    cam.aspect = w / h; cam.updateProjectionMatrix();
+    render();
+  }
+
+  /* The editor's whole layout -- which sliders exist, what they are
+     called, which tab and group each one belongs to -- travels in the
+     bundle. Handing it back here is what lets the panel build itself
+     from the same table the morphs are applied from, so a slider added
+     to sliders.py appears in the app with no JavaScript change. */
+  return { update, spin, setYaw, setOnly, setFrame, snapshot, resize, dispose,
+           meta: B.head.sliders || null };
 }

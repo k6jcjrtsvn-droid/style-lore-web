@@ -338,11 +338,16 @@ export function buildBrows(pos, nrm, eL, eR, seed, opt){
     // the same stream both sides: a face whose brows disagree looks wrong
     // in a way nobody can name but everybody sees.
     const rng = new RNG(seed == null ? 11 : seed);
-    const nHair = o.hairs || 160;
+    /* Brow weight is one number the person moves, and it has to move
+       three things together or it does not read as a heavier brow: the
+       band gets wider, it gets more hairs (same width with more hairs
+       is a BLOCK, not a brow), and each hair gets a little coarser. */
+    const W = o.weight == null ? 1 : Math.max(.35, Math.min(2.0, o.weight));
+    const nHair = Math.round((o.hairs || 160) * (.55 + .45 * W * W));
     const xIn = .18 * g, xOut = .93 * g;      // inner and outer ends, in |x|
     const arch = s => e[1] + (.385 + .100 * Math.sin(Math.PI * Math.pow(s, .85))) * g;
     const ax = s => sgn * (xIn + (xOut - xIn) * s);
-    const thick = s => (.072 - .040 * Math.pow(s, 1.5)) * g;
+    const thick = s => (.072 - .040 * Math.pow(s, 1.5)) * g * W;
     for(let k = 0; k < nHair; k++){
       /* Hairs are spaced so the HEAD of the brow is the dense end. Laying
          them out evenly along s does the opposite: the head is the thick
@@ -367,7 +372,8 @@ export function buildBrows(pos, nrm, eL, eR, seed, opt){
       const sweep = (.62 - 1.00 * s) * (1 + rng.uniform(-.13, .13)) - .04;
       let d = norm(add(mul(T, Math.cos(sweep)), mul(U, Math.sin(sweep))));
       const L = (.105 - .042 * Math.pow(s, 1.4)) * g * rng.uniform(.72, 1.22);
-      const wid = (.0135 + .0055 * (1 - s)) * g * rng.uniform(.70, 1.30);
+      const wid = (.0135 + .0055 * (1 - s)) * g * rng.uniform(.70, 1.30)
+                  * (.78 + .22 * W);
       const bright = rng.uniform(.74, 1.16);
       const segs = 3;
       const base = P.length / 3;
