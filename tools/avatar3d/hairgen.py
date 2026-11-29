@@ -104,14 +104,25 @@ STYLES = {
 # is an eighth of the width of the head: at the root, where the clump
 # texture is at full width, it draws a rectangle, and a head of hair made
 # of rectangles is a head of hair you can count the pieces of.
+# `fringe` is how far the hair comes down over the forehead, 0..1. It is
+# not a length -- it decides how far BACK the dark cap under the cards
+# can be cut before its own edge becomes the hairline. Long hair has a
+# fringe to hide behind; a crop does not, so its cap has to come all the
+# way down to the hairline and be covered by baby hairs instead.
 STYLISED = {
-    'long':  dict(cards=980, length=2.05, segs=12, width=.100, gravity=.90, volume=.26, curl=.06),
-    'bob':   dict(cards=900, length=1.00, segs=9,  width=.100, gravity=.94, volume=.22, curl=.05),
-    'wavy':  dict(cards=1010,length=1.80, segs=13, width=.106, gravity=.84, volume=.30, curl=.18),
-    'curls': dict(cards=1120,length=1.10, segs=13, width=.090, gravity=.60, volume=.40, curl=.46),
-    'short': dict(cards=840, length=0.56, segs=8,  width=.092, gravity=.82, volume=.28, curl=.10),
-    'crop':  dict(cards=740, length=0.34, segs=7,  width=.088, gravity=.76, volume=.24, curl=.12),
+    'long':  dict(cards=980, length=2.05, segs=12, width=.100, gravity=.90, volume=.26, curl=.06, fringe=.95),
+    'bob':   dict(cards=900, length=1.00, segs=9,  width=.100, gravity=.94, volume=.22, curl=.05, fringe=.60),
+    'wavy':  dict(cards=1010,length=1.80, segs=13, width=.106, gravity=.84, volume=.30, curl=.18, fringe=.85),
+    'curls': dict(cards=1120,length=1.10, segs=13, width=.090, gravity=.60, volume=.40, curl=.46, fringe=.70),
+    'short': dict(cards=840, length=0.56, segs=8,  width=.092, gravity=.82, volume=.28, curl=.10, fringe=.12),
+    'crop':  dict(cards=740, length=0.34, segs=7,  width=.088, gravity=.76, volume=.24, curl=.12, fringe=.04),
 }
+
+
+def cap_front(style, base=.76):
+    """How far back the dark cap is cut for a style, as a hairline offset."""
+    o = STYLISED.get(style) or STYLISED['long']
+    return base + .20 * o.get('fringe', .9)
 
 def build(scalp_pos, scalp_nrm, scalp_tris, style='long', seed=3, slices=8,
           stylised=True):
@@ -160,8 +171,8 @@ def build(scalp_pos, scalp_nrm, scalp_tris, style='long', seed=3, slices=8,
     #   mode 0 normal  1 flyaway  2 baby hair at the hairline
     LAYERS = ((int(o['cards'] * .60), .34, .80, .004, 0),
               (o['cards'],            1.0, 1.0, .040, 0),
-              (int(o['cards'] * .08), .80, .38, .062, 1),
-              (int(o['cards'] * .16), .10, .34, .012, 2))
+              (int(o['cards'] * .07), .46, .50, .062, 1),
+              (int(o['cards'] * .55), .20, .55, .012, 2))
     for layer, (count, lenK, widK, shell, mode) in enumerate(LAYERS):
       for k in range(count):
           r = rng.random()
@@ -180,13 +191,20 @@ def build(scalp_pos, scalp_nrm, scalp_tris, style='long', seed=3, slices=8,
           # The front of the head keeps its hair short or it hangs over the
           # face; the back and sides carry the length.
           zf = (root[2] - zB) / ((zF - zB) or 1)
-          if mode == 2 and zf < .76: continue    # baby hairs: the front only
+          if mode == 2 and zf < .70: continue    # baby hairs: the front only
           # and no flyaway over the face: at this length one reads as a
           # scratch across the picture rather than as a loose hair
           if mode == 1 and zf > .74: continue
           fall = smooth((.80 - zf) / .34)
           L = o['length'] * lenK * (.28 + .72 * fall) * rng.uniform(.80, 1.18)
-          if mode == 2: L = o['length'] * lenK * rng.uniform(.70, 1.55)
+          # The hair that has to cover the forehead is measured against the
+          # FOREHEAD, not against how long the style is. Scaling it by style
+          # length gives a crop a one-centimetre fringe and leaves a bare
+          # band of skin above the brows with a hard dark edge over it.
+          if mode == 2:
+              L = max(o['length'] * lenK, span * .26) * rng.uniform(.70, 1.55)
+          elif zf > .80:
+              L = max(L, span * .14 * rng.uniform(.75, 1.25))
           if mode == 1: L *= rng.uniform(.85, 1.35)
           segs = 3 if mode == 2 else max(3, int(o['segs'] * (.55 + .45 * fall)))
 

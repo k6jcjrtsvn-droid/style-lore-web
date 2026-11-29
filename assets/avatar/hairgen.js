@@ -39,14 +39,26 @@ const lerp3 = (a,b,t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2
    hair made of rectangles is a head of hair you can count the pieces
    of. Halving the width and raising the count costs about ten thousand
    vertices and buys hair with no countable pieces in it. */
+/* `fringe` is how far the hair comes down over the forehead, 0..1. It
+   is not a length -- it decides how far BACK the dark cap under the
+   cards can be cut before its own edge becomes the hairline. Long hair
+   has a fringe to hide behind; a crop does not, so its cap has to come
+   all the way down to the hairline and be covered by baby hairs
+   instead. */
 export const STYLISED = {
-  long:  {cards:980, length:2.05, segs:12, width:.100, gravity:.90, volume:.26, curl:.06},
-  bob:   {cards:900, length:1.00, segs:9,  width:.100, gravity:.94, volume:.22, curl:.05},
-  wavy:  {cards:1010,length:1.80, segs:13, width:.106, gravity:.84, volume:.30, curl:.18},
-  curls: {cards:1120,length:1.10, segs:13, width:.090, gravity:.60, volume:.40, curl:.46},
-  short: {cards:840, length:0.56, segs:8,  width:.092, gravity:.82, volume:.28, curl:.10},
-  crop:  {cards:740, length:0.34, segs:7,  width:.088, gravity:.76, volume:.24, curl:.12},
+  long:  {cards:980, length:2.05, segs:12, width:.100, gravity:.90, volume:.26, curl:.06, fringe:.95},
+  bob:   {cards:900, length:1.00, segs:9,  width:.100, gravity:.94, volume:.22, curl:.05, fringe:.60},
+  wavy:  {cards:1010,length:1.80, segs:13, width:.106, gravity:.84, volume:.30, curl:.18, fringe:.85},
+  curls: {cards:1120,length:1.10, segs:13, width:.090, gravity:.60, volume:.40, curl:.46, fringe:.70},
+  short: {cards:840, length:0.56, segs:8,  width:.092, gravity:.82, volume:.28, curl:.10, fringe:.28},
+  crop:  {cards:740, length:0.34, segs:7,  width:.088, gravity:.76, volume:.24, curl:.12, fringe:.10},
 };
+
+/* How far back the dark cap is cut for a style, as a hairline offset. */
+export function capFront(style, base){
+  const o = STYLISED[style] || STYLISED.long;
+  return (base == null ? .76 : base) + .20 * (o.fringe == null ? .9 : o.fringe);
+}
 
 /* scalpPos / scalpNrm are flat arrays, scalpTris a flat index array. */
 export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices){
@@ -78,6 +90,9 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices){
     if(x < xMin) xMin = x; if(x > xMax) xMax = x;
   }
   const crown = [(xMin + xMax) * .5, yTop, (zF + zB) * .5];
+  // the scalp's own height, as an absolute scale for anything that has
+  // to reach a part of the face rather than a fraction of a hairstyle
+  const SPAN = (yTop - yBot) || 1;
 
   const P = [], N = [], UV = [], C = [], TRI = [];
   /* Four passes. A dense short under-layer that fills; the main cards
@@ -88,10 +103,15 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices){
      that most gives a wig away.
        count, length x, width x, shell offset, mode
        mode 0 normal  1 flyaway  2 baby hair at the hairline            */
+  /* The flyaways were .80 of full length and a third of the width, which
+     at a close framing is a long thin dark line crossing the face: that
+     is not a stray hair, it is wet string. Shorter and a little wider
+     reads as a hair that got away. The baby hairs at the front are the
+     ones hiding the cap's edge now, so there are more of them. */
   const LAYERS = [[Math.floor(o.cards * .60), .34, .80, .004, 0],
                   [o.cards,                   1.0, 1.0, .040, 0],
-                  [Math.floor(o.cards * .08), .80,  .38, .062, 1],
-                  [Math.floor(o.cards * .16), .10,  .34, .012, 2]];
+                  [Math.floor(o.cards * .07), .46,  .50, .062, 1],
+                  [Math.floor(o.cards * .55), .20,  .55, .012, 2]];
   for(const [count, lenK, widK, shell, mode] of LAYERS){
     for(let k = 0; k < count; k++){
       const r = rng.random();
@@ -111,13 +131,19 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices){
                         w[0]*na[2]+w[1]*nb[2]+w[2]*nc[2]]);
 
       const zf = (root[2] - zB) / ((zF - zB) || 1);
-      if(mode === 2 && zf < .76) continue;     // baby hairs: the front only
+      if(mode === 2 && zf < .70) continue;     // baby hairs: the front only
       // and no flyaway over the face: at this length one reads as a
       // scratch across the picture rather than as a loose hair
       if(mode === 1 && zf > .74) continue;
       const fall = smooth((.80 - zf) / .34);
       let L = o.length * lenK * (.28 + .72 * fall) * rng.uniform(.80, 1.18);
-      if(mode === 2) L = o.length * lenK * rng.uniform(.70, 1.55);
+      /* The hair that has to cover the forehead is measured against the
+         FOREHEAD, not against how long the style is. Scaling it by style
+         length gives a crop a one-centimetre fringe and leaves a bare
+         band of skin above the brows with a hard dark edge over it,
+         which is the one thing a hairline must not have. */
+      if(mode === 2) L = Math.max(o.length * lenK, SPAN * .26) * rng.uniform(.70, 1.55);
+      else if(zf > .80) L = Math.max(L, SPAN * .14 * rng.uniform(.75, 1.25));
       if(mode === 1) L *= rng.uniform(.85, 1.35);
       const segs = mode === 2 ? 3
                  : Math.max(3, Math.floor(o.segs * (.55 + .45 * fall)));

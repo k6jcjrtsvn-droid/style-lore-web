@@ -11,7 +11,7 @@ import { makeBody, armsDown, bodyNormals, refine, obscurance,
          buildOcclusionGrid, sampleOcclusion } from './body.js';
 import { top as mkTop, bottoms as mkBottom, skirt as mkSkirt, shoes as mkShoes }
   from './wardrobe.js';
-import { scalp, buildHair, buildBrows, buildLashes } from './hairgen.js';
+import { scalp, buildHair, buildBrows, buildLashes, capFront } from './hairgen.js';
 import { studioEnv } from './env.js';
 
 /* The app's catalogue is not the pipeline's catalogue -- the drawn
@@ -600,6 +600,14 @@ export async function mount(canvas, opts){
        Left at the default specular strength the anisotropic lobe under a
        strong rim light turns the crown white, and a white crown on brown
        hair reads as a bald patch. */
+    /* alphaTest alone gives every strand a hard binary edge, and at a
+       head-and-shoulders framing a head of hair is almost entirely
+       edges: the result is a black comb rather than hair. Handing the
+       alpha to the multisample buffer instead lets each strand cover a
+       fraction of a pixel, which is what a strand actually does. It
+       costs nothing -- the samples are already there, the renderer is
+       built with antialias on. */
+    alphaToCoverage:true,
     sheen:0, specularIntensity:.30, envMapIntensity:.10, side:THREE.DoubleSide }),
     0xffb070, 2.8, 2.00);
   /* The brow strands. Dark, slightly cooler than the hair, barely
@@ -622,7 +630,11 @@ export async function mount(canvas, opts){
     clearcoat:.25, clearcoatRoughness:.4, sheen:0, specularIntensity:.25,
     envMapIntensity:.14, side:THREE.DoubleSide });
   const capMat = hex => new THREE.MeshStandardMaterial({
-    color:new THREE.Color(hex).multiplyScalar(.08), roughness:.95, metalness:0,
+    /* Dark, but not a hole. At .08 it was a black silhouette whose own
+       outline read as the shape of the hair; now that it is cut back
+       behind the fringe it only ever shows BETWEEN strands, so it can
+       sit where dark hair in shadow actually sits. */
+    color:new THREE.Color(hex).multiplyScalar(.20), roughness:.95, metalness:0,
     envMapIntensity:.06, side:THREE.DoubleSide });
   /* Cloth gets the weave as its normal map. The garments carry the
      body's UVs now, so it tiles across them properly instead of sampling
@@ -744,12 +756,21 @@ export async function mount(canvas, opts){
     if(hs){
       const eL2 = groupCentre(B, helper, 'helper-l-eye');
       const eR2 = groupCentre(B, helper, 'helper-r-eye');
-      const cap = scalp(body, B.index, nrm, (eL2[1]+eR2[1])*.5, { front:.76, thick:.030 });
-      if(cap){
-        add({ position:cap.pos, normal:cap.nrm, index:cap.tris, n:cap.pos.length/3 },
+      /* Two scalps, not one. The cards grow from the full scalp, right
+         down to the hairline. The dark cap under them is cut HIGHER, so
+         its ragged edge sits a centimetre or so back under the fringe
+         instead of being the hairline itself -- a cap whose own edge
+         draws the hairline reads as a swimming cap however ragged it
+         is, because at this distance the teeth are the better part of a
+         centimetre across. */
+      const mid = (eL2[1]+eR2[1])*.5;
+      const cap = scalp(body, B.index, nrm, mid, { front:.76, thick:.030 });
+      const und = scalp(body, B.index, nrm, mid, { front:capFront(fig.hair, .76), thick:.030 });
+      if(und){
+        add({ position:und.pos, normal:und.nrm, index:und.tris, n:und.pos.length/3 },
             capMat(hairHex), null, false);
-        add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7), cardMat(hairHex), null, false, true);
       }
+      if(cap) add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7), cardMat(hairHex), null, false, true);
     }
 
     /* Now that every part exists, the contact shadows. Everything is an

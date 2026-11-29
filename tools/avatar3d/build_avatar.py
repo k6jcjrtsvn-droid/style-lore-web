@@ -247,11 +247,21 @@ def build(spec):
           'rings':11,'length':spec.get('hairLen',1.55)}
     # The cap stays, but dark and tight to the skull: it is only there so
     # no scalp shows through the gaps between the cards.
+    # Two scalps, not one. The cards grow from the full scalp, down to the
+    # hairline. The dark cap under them is cut HIGHER -- by hairgen's own
+    # cap_front, which knows how much fringe each style has to hide it --
+    # so its ragged edge sits back under the fringe instead of BEING the
+    # hairline. A cap whose own edge draws the hairline reads as a
+    # swimming cap however ragged it is: at a head-and-shoulders framing
+    # the teeth are the better part of a centimetre across.
+    style=spec.get('hairStyle','long')
     cap=HAIR.scalp(P,TT,N,eye,{'front':hopt['front'],'thick':.030})
+    und=HAIR.scalp(P,TT,N,eye,{'front':hairgen.cap_front(style,hopt['front']),
+                               'thick':.030})
     if cap:
-        out['hairCap']=hairgen.cap_mesh(cap)
+        if und: out['hairCap']=hairgen.cap_mesh(und)
         out['hair']=hairgen.build(cap['pos'],cap['nrm'],cap['tris'],
-                                  style=spec.get('hairStyle','long'),
+                                  style=style,
                                   seed=spec.get('hairSeed',3))
     else:
         h=HAIR.build_hair(P,TT,N,eye,hopt)
