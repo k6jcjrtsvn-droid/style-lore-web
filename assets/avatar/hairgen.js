@@ -84,9 +84,16 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices, op
      like. A wide card has to take a PROPORTIONALLY wider piece of the
      texture, so the strands inside it stay the width of strands and
      there are simply more of them. That is what a clump is. */
-  const USPAN = Math.max(1, CL);
+  const USPAN = (opt && opt.uspan) != null ? opt.uspan : Math.max(1, CL);
+  const SLICES_O = (opt && opt.slices) || null;
+  /* Drawn hair is not nearly black at the root. The roots-dark ramp is
+     a photographic observation; a drawn lock is one value with a band
+     of light across it. */
+  const SH0 = (opt && opt.shade0) != null ? opt.shade0 : .30;
+  const SH1 = (opt && opt.shade1) != null ? opt.shade1 : .38;
+  const LK  = (opt && opt.lengthK) || 1;
   const FLY = (opt && opt.fly) != null ? opt.fly : 1;
-  slices = slices || 8;
+  slices = SLICES_O || slices || 8;
   const rng = new RNG(seed == null ? 3 : seed);
   const V = i => [scalpPos[i*3], scalpPos[i*3+1], scalpPos[i*3+2]];
   const Nv = i => [scalpNrm[i*3], scalpNrm[i*3+1], scalpNrm[i*3+2]];
@@ -159,14 +166,18 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices, op
       // scratch across the picture rather than as a loose hair
       if(mode === 1 && zf > .74) continue;
       const fall = smooth((.80 - zf) / .34);
-      let L = o.length * lenK * (.28 + .72 * fall) * rng.uniform(.80, 1.18);
+      let L = o.length * lenK * LK * (.28 + .72 * fall) * rng.uniform(.80, 1.18);
       /* The hair that has to cover the forehead is measured against the
          FOREHEAD, not against how long the style is. Scaling it by style
          length gives a crop a one-centimetre fringe and leaves a bare
          band of skin above the brows with a hard dark edge over it,
          which is the one thing a hairline must not have. */
-      if(mode === 2) L = Math.max(o.length * lenK, SPAN * .26) * rng.uniform(.70, 1.55);
-      else if(zf > .80) L = Math.max(L, SPAN * .14 * rng.uniform(.75, 1.25));
+      /* The forehead floor exists so a crop still has a fringe. When
+         the hairline has been lifted clear of the brows on purpose it
+         is the thing putting wisps back over them, so it scales with
+         the same length factor. */
+      if(mode === 2) L = Math.max(o.length * lenK, SPAN * .26 * LK) * rng.uniform(.70, 1.55);
+      else if(zf > .80) L = Math.max(L, SPAN * .14 * LK * rng.uniform(.75, 1.25));
       if(mode === 1) L *= rng.uniform(.85, 1.35);
       const segs = mode === 2 ? 3
                  : Math.max(3, Math.floor(o.segs * (.55 + .45 * fall)));
@@ -233,10 +244,11 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices, op
         sd = norm(sd); frame = sd;
         const geo = norm(cross(sd, d));
         const fn = norm([nrm[0]*.72+geo[0]*.28, nrm[1]*.72+geo[1]*.28, nrm[2]*.72+geo[2]*.28]);
-        const half = wid * (1 - .62 * Math.pow(t, 1.4)) * .5;
+        const TAPER = (opt && opt.taper) != null ? opt.taper : .62;
+        const half = wid * (1 - TAPER * Math.pow(t, 1.4)) * .5;
         if(s === 0) uslice = rng.randrange(Math.max(1, slices - Math.ceil(USPAN) + 1));
         const u0 = uslice / slices, u1b = (uslice + USPAN) / slices;
-        const shade = (.30 + .38 * Math.pow(t, .8)) * bright;
+        const shade = (SH0 + SH1 * Math.pow(t, .8)) * bright;
         for(const [sgn, uu] of [[-1, u0], [1, u1b]]){
           const q = add(p, mul(sd, sgn * half));
           P.push(q[0], q[1], q[2]);
@@ -269,9 +281,18 @@ export function scalp(pos, index, nrm, eyeY, opts){
   }
   xMax = xMax || 1;
   const front = o.front == null ? .80 : o.front, lift = o.lift || 0;
+  /* `drop` lowers the line at the BACK and `side` lowers it at the
+     sides, leaving the front where `front` put it. Lowering it bodily
+     with `lift` instead takes the face down with it -- the first
+     attempt at a bob buried her to the chin, because the front of a
+     hairline and the back of one are not the same line and must not
+     move together. */
+  const drop = o.drop || 0, sideK = o.side == null ? .20 : o.side;
   const hairline = i => {
     const zf = Math.max(0, Math.min(1, (pos[i*3+2] - zMin) / ((zMax - zMin) || 1)));
-    return eyeY + front * Math.pow(zf, 1.5) - .06 + lift - .20 * (Math.abs(pos[i*3]) / xMax);
+    return eyeY + front * Math.pow(zf, 1.5) - .06 + lift
+           - sideK * (Math.abs(pos[i*3]) / xMax)
+           - drop * (1 - Math.pow(zf, 0.55));
   };
   /* A hairline is not a drawn curve. Cutting the cap on a smooth
      function of position gives one, and a smooth dark edge across the
@@ -296,15 +317,35 @@ export function scalp(pos, index, nrm, eyeY, opts){
   const map = new Int32Array(n).fill(-1);
   const P = [], NN = [], TRI = [];
   const thick = o.thick == null ? .045 : o.thick;
+  /* Hair has volume. A shell offset from the skull by a constant is a
+     swim cap however it is shaded, because its silhouette IS the
+     skull's -- and the silhouette is most of what a drawn head of hair
+     is. The offset grows with height above the hairline instead, so the
+     shape swells over the crown and comes back in where the hair meets
+     the face. */
+  const puff = o.puff || 0;
+  let pLo = Infinity, pHi = -Infinity;
+  if(puff) for(let i = 0; i < n; i++) if(sc[i]){
+    if(pos[i*3+1] < pLo) pLo = pos[i*3+1];
+    if(pos[i*3+1] > pHi) pHi = pos[i*3+1];
+  }
+  const pSpan = (pHi - pLo) || 1;
+  const off = i => {
+    if(!puff) return thick;
+    let t = (pos[i*3+1] - pLo) / pSpan;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return thick + puff * (t * t * (3 - 2 * t));
+  };
   for(let f = 0; f < index.length; f += 3){
     const a = index[f], b = index[f+1], c = index[f+2];
     if(!(sc[a] && sc[b] && sc[c])) continue;
     for(const i of [a, b, c]){
       if(map[i] < 0){
+        const d = off(i);
         map[i] = P.length / 3;
-        P.push(pos[i*3] + nrm[i*3]*thick,
-               pos[i*3+1] + nrm[i*3+1]*thick,
-               pos[i*3+2] + nrm[i*3+2]*thick);
+        P.push(pos[i*3] + nrm[i*3]*d,
+               pos[i*3+1] + nrm[i*3+1]*d,
+               pos[i*3+2] + nrm[i*3+2]*d);
         NN.push(nrm[i*3], nrm[i*3+1], nrm[i*3+2]);
       }
     }

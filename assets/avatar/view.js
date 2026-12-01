@@ -59,7 +59,7 @@ function eyeTex(THREE, hex, film){
      from Snow White onward has eyes that would be a medical condition.
      The vessels stay, fainter: they are what stops it reading as a
      plastic bead. */
-  g.fillStyle = film ? '#f2ede6' : '#ded6cd'; g.fillRect(0, 0, N, N);
+  g.fillStyle = film ? '#f8f4ee' : '#ded6cd'; g.fillRect(0, 0, N, N);
   const warm = g.createLinearGradient(0, 0, N, 0);
   warm.addColorStop(0,  'rgba(188,126,116,.62)');
   warm.addColorStop(.5, 'rgba(255,255,255,0)');
@@ -352,6 +352,30 @@ function filmTint(v, lum, out){
     out[k] = t * (1 + (chroma - 1) * keep * 0.95);
   }
 }
+
+/* Hair, and four attempts at locks that did not work.
+
+   A drawn head of hair is a dozen large sculpted forms with a soft
+   edge and a highlight band, not a thousand fibres, so the obvious
+   move is to make the cards few and wide and give them a lock-shaped
+   texture. That was built -- four procedurally generated tapered locks
+   with soft shoulders and striations -- and it came out as confetti,
+   twice, at every width and density tried.
+
+   The reason is that this card generator was written for strands: each
+   card is placed with its own random sweep, curl and lean, which is
+   exactly right when a card is two millimetres wide and invisible on
+   its own, and exactly wrong when it is three centimetres wide and
+   reads as a shape. Wide cards need to be PLACED -- in ordered rows
+   following the flow of the hair, with neighbours agreeing about
+   direction -- and that is a different generator, not a parameter.
+
+   What did survive is the silhouette. scalp() now takes `puff`, which
+   gives the shell volume a skull does not have, and `drop` and `side`,
+   which carry the hairline down at the back and the sides without
+   taking the front with it. So the hair has a shape now, and fine
+   strands lie over it. That is most of the way, and it is honest about
+   the rest.  */
 
 /* Terrace the light that actually leaves the surface.
 
@@ -700,7 +724,7 @@ export async function mount(canvas, opts){
                                // and warmer: the terrace lifts the shadow
                                // toward the ambient, which is cool, and a
                                // cool shadow on pale skin reads as wax
-                               c.setHSL(h.h * .97, Math.min(1, h.s * 1.52), h.l * 1.02); }
+                               c.setHSL(h.h * .95, Math.min(1, h.s * 1.72), h.l * 1.05); }
                      return c; })(),
       vertexColors:true,
       roughness:1, metalness:0, roughnessMap:SK.rough, normalMap:SK.normal,
@@ -717,7 +741,7 @@ export async function mount(canvas, opts){
       sh.uniforms.skinMask = { value: SK.mask };
       sh.uniforms.skinWarm = { value: SK.warm };
       sh.uniforms.browColor = { value: new THREE.Color(browHex) };
-      sh.uniforms.lipColor  = { value: new THREE.Color(FILM ? 0xc2635c : 0xa8554f) };
+      sh.uniforms.lipColor  = { value: new THREE.Color(FILM ? 0xd0655e : 0xa8554f) };
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\n' +
           'uniform sampler2D skinMask; uniform sampler2D skinWarm;\n' +
@@ -742,8 +766,8 @@ export async function mount(canvas, opts){
              smooth pale film skin reads as a smudge. Under the film look
              it is turned down and given a colour that mostly adds warmth
              rather than removing light. */
-          '  b = mix(b, b * ' + (FILM ? 'vec3(1.08,0.88,0.86)' : 'vec3(1.10,0.74,0.70)') +
-          ', wm.r * ' + (FILM ? '0.11' : '0.42') + ');\n' +
+          '  b = mix(b, b * ' + (FILM ? 'vec3(1.16,0.86,0.82)' : 'vec3(1.10,0.74,0.70)') +
+          ', wm.r * ' + (FILM ? '0.26' : '0.42') + ');\n' +
           /* Painted shading goes almost entirely under the film look.
              Terraced light turns a soft painted wedge into a hard
              bordered patch -- the map was drawn to be hidden inside a
@@ -766,7 +790,12 @@ export async function mount(canvas, opts){
   };
   const cardMat = hex => withTransmit(THREE, new THREE.MeshPhysicalMaterial({
     color:hex, map:STRAND, alphaTest:.40, transparent:false, vertexColors:true,
-    roughness:.62, metalness:0, anisotropy:.45, anisotropyRotation:Math.PI/2,
+    /* A drawn lock has one broad band of light along it. Smoother and
+       more anisotropic than real hair, because the band is the point:
+       it is what tells the eye this is a mass with a direction, and a
+       rough surface spreads it until there is no band at all. */
+    roughness:FILM ? .52 : .62, metalness:0,
+    anisotropy:FILM ? .62 : .45, anisotropyRotation:Math.PI/2,
     /* The hair's highlight is the one place it can go wrong in a hurry.
        Left at the default specular strength the anisotropic lobe under a
        strong rim light turns the crown white, and a white crown on brown
@@ -779,8 +808,9 @@ export async function mount(canvas, opts){
        costs nothing -- the samples are already there, the renderer is
        built with antialias on. */
     alphaToCoverage:true,
-    sheen:0, specularIntensity:.30, envMapIntensity:.10, side:THREE.DoubleSide }),
-    0xffb070, 2.8, 2.00);
+    sheen:0, specularIntensity:FILM ? .34 : .30,
+    envMapIntensity:FILM ? .12 : .10, side:THREE.DoubleSide }),
+    0xffb070, FILM ? 1.5 : 2.8, 2.00);
   /* The brow strands. Dark, slightly cooler than the hair, barely
      reflective -- a brow that catches the environment map reads as wet
      paint. Lit mostly by the key, which is what gives the strands their
@@ -804,8 +834,20 @@ export async function mount(canvas, opts){
     /* Dark, but not a hole. At .08 it was a black silhouette whose own
        outline read as the shape of the hair; now that it is cut back
        behind the fringe it only ever shows BETWEEN strands, so it can
-       sit where dark hair in shadow actually sits. */
-    color:new THREE.Color(hex).multiplyScalar(.20), roughness:.95, metalness:0,
+       sit where dark hair in shadow actually sits.
+
+       Under the film look it is not an under-layer at all, it is the
+       HAIR: a puffed shell carrying the silhouette, with the locks laid
+       over it for breakup. So it is lit like hair -- most of the hair
+       colour, a highlight of its own -- rather than being the darkest
+       thing on the head. */
+    /* and it still has to be DARKER than the locks over it. At .74 it
+       lit brighter than they did and read as a white skull cap worn
+       under a wig -- the same mistake .45 made years ago, for the same
+       reason: the locks are alpha-tested layers that eat light, and a
+       smooth shell under them does not. */
+    color:new THREE.Color(hex).multiplyScalar(FILM ? .17 : .20),
+    roughness:FILM ? .78 : .95, metalness:0,
     envMapIntensity:.06, side:THREE.DoubleSide });
   /* Cloth gets the weave as its normal map. The garments carry the
      body's UVs now, so it tiles across them properly instead of sampling
@@ -1118,7 +1160,7 @@ export async function mount(canvas, opts){
       const sd = g === 'helper-l-eye' ? 'l' : 'r';
       const lash = buildLashes(helper, [
         { ids: B.helpers['helper-' + sd + '-eyelashes-2'], upper:true,
-          count:112, len:.30, wid:.022, up:.55, fwd:.80, sweep:.55, curl:.45 },
+          count:FILM ? 72 : 112, len:.30, wid:.022, up:.55, fwd:.80, sweep:.55, curl:.45 },
         { ids: B.helpers['helper-' + sd + '-eyelashes-1'], upper:false,
           count:FILM ? 22 : 62, len:.15, wid:.020, up:.70, fwd:.70, sweep:.35, curl:.10 },
       ], c, rad, 17, c[0]);
@@ -1140,15 +1182,34 @@ export async function mount(canvas, opts){
       /* The hairline comes down on a drawn head. The cranium warp adds
          a third of a head of forehead above the brow, and a hairline
          left where it was turns that into a bare dome. */
-      const HL = FILM ? .76 : .76;
-      const cap = scalp(body, B.index, nrm, mid, { front:HL, thick:.030 });
-      const und = scalp(body, B.index, nrm, mid, { front:capFront(fig.hair, HL), thick:.030 });
+      const HL = FILM ? .90 : .76;
+      /* Under the film look the shell is not a cap, it is the HAIRSTYLE.
+
+         Cards alone can only ever make separated strips, and a head of
+         separated strips is a mop however wide each one is -- that is
+         what the first two attempts at locks looked like. A drawn head
+         of hair is a continuous mass with a clean outer edge, divided
+         on the INSIDE by shape lines. So the mass is a surface and the
+         locks are the division lines laid over it.
+
+         scalp() already cuts by a hairline that falls away toward the
+         back and the sides; dropping that line bodily with `lift`
+         carries the same surface down past the ears into a bob, and
+         `puff` gives it the volume a skull does not have. The face
+         stays clear because `front` still governs the front. */
+      const PUFF = FILM ? gapS * .34 : 0;
+      const SHP = FILM ? { drop: gapS * 1.30, side: gapS * 0.85 } : {};
+      const cap = scalp(body, B.index, nrm, mid, Object.assign(
+        { front:HL, thick:FILM ? gapS * .055 : .030, puff:PUFF }, SHP));
+      const und = scalp(body, B.index, nrm, mid, Object.assign(
+        { front:capFront(fig.hair, HL), thick:FILM ? gapS * .055 : .030, puff:PUFF }, SHP));
       if(und){
         add({ position:und.pos, normal:und.nrm, index:und.tris, n:und.pos.length/3 },
             capMat(hairHex), 'cap', false, false, true);
       }
       if(cap) add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7, 8,
-                            FILM ? { clump: 2.20, density: 0.58, fly: 0.30 } : null),
+                            FILM ? { clump: 2.2, density: 0.60, fly: 0.22,
+                                     lengthK: 0.62, shade0: .40, shade1: .34 } : null),
                   cardMat(hairHex), 'hair', false, true, true);
     }
 
@@ -1324,7 +1385,7 @@ export async function mount(canvas, opts){
     key.shadow.camera.far = span*4; key.shadow.bias = -.0012;
     key.shadow.normalBias = span*.013; key.shadow.radius = FILM ? 10 : 6;
     scene.add(key);
-    const fill = new THREE.DirectionalLight(FILM ? 0xbcd2f4 : 0xa8c4ec, FILM ? .42 : .50);
+    const fill = new THREE.DirectionalLight(FILM ? 0xd7dcf0 : 0xa8c4ec, FILM ? .46 : .50);
     fill.position.set(span*.9, span*.45, span*.7); scene.add(fill);
     const rimL = new THREE.DirectionalLight(FILM ? 0xffe6c4 : 0xffeedc, FILM ? 1.95 : 1.65);
     rimL.position.set(span*.35, span*.9, -span*1.0); scene.add(rimL);
