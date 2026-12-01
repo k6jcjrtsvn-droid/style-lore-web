@@ -600,14 +600,15 @@ export async function mount(canvas, opts){
        Left at the default specular strength the anisotropic lobe under a
        strong rim light turns the crown white, and a white crown on brown
        hair reads as a bald patch. */
-    /* alphaTest alone gives every strand a hard binary edge, and at a
-       head-and-shoulders framing a head of hair is almost entirely
-       edges: the result is a black comb rather than hair. Handing the
-       alpha to the multisample buffer instead lets each strand cover a
-       fraction of a pixel, which is what a strand actually does. It
-       costs nothing -- the samples are already there, the renderer is
-       built with antialias on. */
-    alphaToCoverage:true,
+    /* alphaToCoverage was tried here and left off, deliberately. Under
+       the software rasteriser it is plainly softer; but this project
+       has already watched it shred the hair into a checkerboard on a
+       real GPU at pixelRatio 2, and a software renderer is not evidence
+       about a phone. The edges get their anti-aliasing from the
+       supersample instead -- the view renders at roughly twice the
+       display resolution and lets the browser downscale, which is real
+       supersampling and does antialias an alpha-tested edge. */
+    alphaToCoverage:false,
     sheen:0, specularIntensity:.30, envMapIntensity:.10, side:THREE.DoubleSide }),
     0xffb070, 2.8, 2.00);
   /* The brow strands. Dark, slightly cooler than the hair, barely

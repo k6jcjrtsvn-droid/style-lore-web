@@ -27,10 +27,21 @@ export function studioEnv(THREE, renderer, opts){
      the colour out of the skin -- a tanned face came out porcelain. In
      a studio the walls are black on purpose; all the light comes from
      the panels, and that is what keeps skin looking like skin. */
-  const SKY   = o.top     || [0.038, 0.044, 0.060];
-  const MID   = o.mid     || [0.018, 0.020, 0.025];
-  const HORIZ = o.horizon || [0.009, 0.009, 0.011];
-  const FLOOR = o.floor   || [0.005, 0.005, 0.006];
+  /* The film room is not that room.
+
+     A studio is black on purpose because a photograph wants every bit
+     of its light to come from a panel it controls. An animated feature
+     wants the opposite: light from everywhere, nothing falling to
+     black, a warm bounce off the floor filling the underside of a jaw.
+     So the film environment keeps the bright panels -- they are what a
+     catchlight is a picture of -- and raises the ROOM by roughly ten
+     times, warm above and cool-neutral below. That one change is most
+     of the difference between 'photographed in a studio' and 'drawn'. */
+  const film = o.look === 'film';
+  const SKY   = o.top     || (film ? [0.190, 0.212, 0.262] : [0.038, 0.044, 0.060]);
+  const MID   = o.mid     || (film ? [0.138, 0.148, 0.176] : [0.018, 0.020, 0.025]);
+  const HORIZ = o.horizon || (film ? [0.112, 0.106, 0.112] : [0.009, 0.009, 0.011]);
+  const FLOOR = o.floor   || (film ? [0.098, 0.082, 0.068] : [0.005, 0.005, 0.006]);
   const ramp = (v) => {
     if(v < 0.46) return mix3(SKY, MID, v / 0.46);
     if(v < 0.52) return mix3(MID, HORIZ, (v - 0.46) / 0.06);

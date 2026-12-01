@@ -78,6 +78,53 @@ export function makeBody(B, v){
    the cliff sharper and the wedges BIGGER, which is how I found out the
    radius was never the problem. Relaxing the weight field across the
    mesh removes the cliff wherever it happens to be. */
+/* How much of the arm each vertex is, per side, relaxed over the mesh.
+
+   This is the field armsDown poses with, lifted out so that the live
+   animation can use the same one. Nothing else will do: a weight taken
+   from the distance to the arm's axis has a cliff in it wherever the
+   flank happens to come close to the hanging arm, and a wave built on
+   one of those tore the whole torso and the shirt on it into a fan.
+   The relax is what has no cliff, and it has none because it is
+   computed over the mesh's own edges rather than over space. */
+export function armWeights(B, opt){
+  const o = opt || {};
+  const n = B.n;
+  const passes = o.relaxPasses == null ? 14 : o.relaxPasses;
+  if(!B.adj) B.adj = buildAdjacency(B.index, n);
+  const adj = B.adj;
+  const v = B.v;
+  const out = {};
+  for(const s of ['1', '-1']){
+    const side = s === '1' ? 1 : -1;
+    let w = new Float32Array(n);
+    const along = new Float32Array(n);
+    for(const key in B.cls){
+      const i = +key;
+      if(v[i*3] * side <= 0) continue;
+      const a = B.cls[i];
+      w[i] = smooth((a[0] + 0.35) / 1.15) * smooth((1.75 - a[1]) / 0.75);
+      along[i] = a[0];
+    }
+    const mine = new Uint8Array(n);
+    for(let i = 0; i < n; i++) mine[i] = v[i*3] * side > 0 ? 1 : 0;
+    let next = new Float32Array(n);
+    for(let p = 0; p < passes; p++){
+      for(let i = 0; i < n; i++){
+        if(!mine[i]){ next[i] = 0; continue; }
+        const a = adj.start[i], b = adj.start[i+1];
+        if(b <= a){ next[i] = w[i]; continue; }
+        let sum = w[i], cnt = 1;
+        for(let k = a; k < b; k++){ const j = adj.list[k]; if(!mine[j]) continue; sum += w[j]; cnt++; }
+        next[i] = sum / cnt;
+      }
+      const t = w; w = next; next = t;
+    }
+    out[s] = { w, along };
+  }
+  return out;
+}
+
 export function armsDown(B, degrees, opt){
   const o = opt || {};
   const a0deg = (degrees == null ? 34.0 : degrees) * Math.PI / 180;
