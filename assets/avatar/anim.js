@@ -32,7 +32,10 @@ export function makeDeform(THREE){
     uNeckY:  { value: new THREE.Vector2(0, 1) },   // where the neck becomes head
     uChestC: { value: new THREE.Vector3(0, 0, 0) },
     uChestR: { value: new THREE.Vector2(1, 0) },   // falloff, lift
-    uArmA:   { value: new THREE.Vector2(0, 0) },   // -x side, +x side
+    uArmA:   { value: new THREE.Vector2(0, 0) },   // shoulder: -x side, +x side
+    uElbA:   { value: new THREE.Vector2(0, 0) },   // elbow:    -x side, +x side
+    uElL:    { value: new THREE.Vector3(0, 0, 0) },
+    uElR:    { value: new THREE.Vector3(0, 0, 0) },
     uShL:    { value: new THREE.Vector3(0, 0, 0) },
     uShR:    { value: new THREE.Vector3(0, 0, 0) },
     uArmD:   { value: new THREE.Vector3(1, 0, 0) },// arm axis, +x side
@@ -46,6 +49,7 @@ export function makeDeform(THREE){
     'uniform vec2 uHeadA;  uniform vec3 uNeck; uniform vec2 uNeckY;',
     'uniform vec3 uChestC; uniform vec2 uChestR;',
     'uniform vec2 uArmA;   uniform vec3 uShL;  uniform vec3 uShR;',
+    'uniform vec2 uElbA;   uniform vec3 uElL;  uniform vec3 uElR;',
     'uniform vec3 uArmD;   uniform vec2 uArmT; uniform vec2 uArmR;',
     '#ifdef LORE_EXPR',
     'uniform vec3 uExpr; attribute vec3 aBlink; attribute vec3 aSmile; attribute vec3 aWide;',
@@ -57,7 +61,10 @@ export function makeDeform(THREE){
        arm, and the first wave built on one of those swung the whole
        torso and the shirt on it through the arc. */
     '#ifdef LORE_ARM',
-    'attribute float aArm;',
+    // x: the shoulder weight, signed by side. y: how much of it is
+    // beyond the elbow. One attribute rather than two, because the
+    // second bone needs the first one's side anyway.
+    'attribute vec2 aArm;',
     '#endif',
     'vec3 loreSpin(vec3 q, float a, int axis){',
     '  float c = cos(a), s = sin(a);',
@@ -79,11 +86,20 @@ export function makeDeform(THREE){
     '  transformed.y  += uBreath * uChestR.y * cw;',
     '}',
     '#ifdef LORE_ARM',
-    'if(aArm != 0.0 && (uArmA.x != 0.0 || uArmA.y != 0.0)){',
-    '  float aw = abs(aArm);',
-    '  vec3 S = aArm > 0.0 ? uShR : uShL;',
-    '  float a = (aArm > 0.0 ? uArmA.y : uArmA.x) * aw;',
-    '  transformed = S + loreSpin(transformed - S, a, 2);',
+    'if(aArm.x != 0.0){',
+    '  bool pos = aArm.x > 0.0;',
+    /* Elbow first, shoulder second. That is the chain: the forearm
+       turns in the upper arm's frame, so composing it the other way
+       round would hinge the hand about a shoulder that had already
+       moved and send it somewhere else entirely. */
+    '  if(aArm.y > 0.001 && (uElbA.x != 0.0 || uElbA.y != 0.0)){',
+    '    vec3 E = pos ? uElR : uElL;',
+    '    transformed = E + loreSpin(transformed - E, (pos ? uElbA.y : uElbA.x) * aArm.y, 2);',
+    '  }',
+    '  if(uArmA.x != 0.0 || uArmA.y != 0.0){',
+    '    vec3 S = pos ? uShR : uShL;',
+    '    transformed = S + loreSpin(transformed - S, (pos ? uArmA.y : uArmA.x) * abs(aArm.x), 2);',
+    '  }',
     '}',
     '#endif',
     '{',
@@ -104,9 +120,12 @@ export function makeDeform(THREE){
      then lighting up again as it comes back. */
   const NRM = [
     '#ifdef LORE_ARM',
-    'if(aArm != 0.0 && (uArmA.x != 0.0 || uArmA.y != 0.0))',
-    '  objectNormal = loreSpin(objectNormal,',
-    '    (aArm > 0.0 ? uArmA.y : uArmA.x) * abs(aArm), 2);',
+    'if(aArm.x != 0.0){',
+    '  bool pos = aArm.x > 0.0;',
+    '  if(aArm.y > 0.001)',
+    '    objectNormal = loreSpin(objectNormal, (pos ? uElbA.y : uElbA.x) * aArm.y, 2);',
+    '  objectNormal = loreSpin(objectNormal, (pos ? uArmA.y : uArmA.x) * abs(aArm.x), 2);',
+    '}',
     '#endif',
     '{',
     '  float hw = smoothstep(uNeckY.x, uNeckY.y, position.y);',
@@ -164,7 +183,7 @@ export function Idle(){
        character is drawn with a trace of a smile even in repose. */
     rest: 0.16, smile: 0.16, smileTgt: 0.16,
     wide: 0, wideTgt: 0,
-    armL: 0, armR: 0, waveT: -1,
+    armL: 0, armR: 0, elbL: 0, elbR: 0, waveT: -1,
     t: 0, wanderAt: 2.5, look: null, browLift: 0,
   };
 
@@ -232,18 +251,20 @@ export function Idle(){
     if(S.waveT >= 0){
       S.waveT += dt;
       const T = 2.05;
-      if(S.waveT >= T){ S.waveT = -1; S.armR = 0; }
+      if(S.waveT >= T){ S.waveT = -1; S.armR = 0; S.elbR = 0; }
       else {
         const u = S.waveT / T;
         // up over the first fifth, four waves, down over the last fifth
         const lift = u < 0.20 ? smoothUnit(u / 0.20)
                    : u > 0.80 ? smoothUnit((1 - u) / 0.20) : 1;
-        /* Half a radian and no further. There is one bone in this arm
-           and no elbow, so past about thirty degrees the shoulder of a
-           fitted tee stops stretching and starts opening -- the armhole
-           is a seam in the mesh, not in the cloth. A small lift of the
-           hand reads as hello; a raised arm reads as a bug. */
-        S.armR = lift * (-0.52 + Math.sin(u * Math.PI * 2 * 4.2) * 0.11);
+        /* The shoulder does almost nothing and the elbow does the work.
+           That is both how a wave actually looks and the only way this
+           one is safe: the shoulder is where the sleeve is, and a
+           fitted tee's armhole stops stretching and starts opening past
+           about thirty degrees, while the elbow is bare skin and can
+           hinge as far as an elbow hinges. */
+        S.armR = lift * -0.46;
+        S.elbR = lift * (2.26 + Math.sin(u * Math.PI * 2 * 4.2) * 0.22);
       }
     }
     return S;

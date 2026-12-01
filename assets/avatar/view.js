@@ -7,7 +7,7 @@
 import * as THREE from '../three.module.js';
 import { loadBase, applyMix, groupCentre, styliseHead, shapeFor, sliderMix, MACRO_NEUTRAL }
   from './avatar.js';
-import { makeBody, armsDown, armWeights, bodyNormals, refine, obscurance,
+import { makeBody, armsDown, armWeights, bodyNormals, refine, obscurance, relaxScalar,
          buildOcclusionGrid, sampleOcclusion } from './body.js';
 import { top as mkTop, bottoms as mkBottom, skirt as mkSkirt, shoes as mkShoes }
   from './wardrobe.js';
@@ -626,7 +626,7 @@ export async function mount(canvas, opts){
       for(let i = 0; i < d.uv.length; i += 2){ uv[i] = d.uv[i]; uv[i+1] = 1 - d.uv[i+1]; }
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     }
-    if(d.__arm) g.setAttribute('aArm', new THREE.Float32BufferAttribute(d.__arm, 1));
+    if(d.__arm) g.setAttribute('aArm', new THREE.Float32BufferAttribute(d.__arm, 2));
     if(d.__expr){
       g.setAttribute('aBlink', new THREE.Float32BufferAttribute(d.__expr.blink, 3));
       g.setAttribute('aSmile', new THREE.Float32BufferAttribute(d.__expr.smile, 3));
@@ -675,9 +675,26 @@ export async function mount(canvas, opts){
           '{ vec4 mk = texture2D(skinMask, vNormalMapUv);\n' +
           '  vec3 wm = texture2D(skinWarm, vNormalMapUv).rgb;\n' +
           '  vec3 b = diffuseColor.rgb;\n' +
-          '  b = mix(b, b * vec3(1.10,0.74,0.70), wm.r * 0.42);\n' +
-          '  b = mix(b, b * vec3(0.70,0.48,0.44), wm.g * 0.75);\n' +
-          '  b *= (0.66 + 0.34 * mk.a);\n' +
+          /* The warm map's second channel is painted shading -- a shadow
+             under the cheekbone, one beside the nose. Photographic
+             lighting is contrasty enough to hide where it was painted;
+             the film look is not, and raised ambient on smooth skin
+             turned the same map into grey blotches on the cheek, plainly
+             visible the moment the camera could get close and the head
+             could turn. Under the film look the painting is turned most
+             of the way down and the lighting does the work, which is what
+             a drawn face wants anyway. */
+          /* The blush is two soft ovals painted into the warm map's red
+             channel, and multiplying by (1.10, 0.74, 0.70) does not add
+             pink so much as take green and blue away -- a DARKENING,
+             which on contrasty photographic skin reads as a cheek and on
+             smooth pale film skin reads as a smudge. Under the film look
+             it is turned down and given a colour that mostly adds warmth
+             rather than removing light. */
+          '  b = mix(b, b * ' + (FILM ? 'vec3(1.08,0.88,0.86)' : 'vec3(1.10,0.74,0.70)') +
+          ', wm.r * ' + (FILM ? '0.30' : '0.42') + ');\n' +
+          '  b = mix(b, b * vec3(0.70,0.48,0.44), wm.g * ' + (FILM ? '0.26' : '0.75') + ');\n' +
+          '  b *= (' + (FILM ? '0.86 + 0.14' : '0.66 + 0.34') + ' * mk.a);\n' +
           '  b = mix(b, lipColor, mk.b * 0.88);\n' +
           '  b = mix(b, browColor * 0.92, mk.r * 0.42);\n' +
           '  b = mix(b, vec3(0.10,0.07,0.07), mk.g * 0.70);\n' +
@@ -793,13 +810,14 @@ export async function mount(canvas, opts){
        each part by nearest body vertex. A garment is an offset of the
        body by a centimetre or two, so its nearest body vertex is the
        one it was cut from. */
+    const AW = armWeights(Bd2);
     const armField = (() => {
-      const AW = armWeights(Bd2);
       const n0 = Bd2.n, v0 = body;
-      const sgn = new Float32Array(n0);
+      const sgn = new Float32Array(n0), fore = new Float32Array(n0);
       for(let i = 0; i < n0; i++){
         const a = AW['1'].w[i], b2 = AW['-1'].w[i];
-        sgn[i] = a > b2 ? a : -b2;
+        if(a > b2){ sgn[i] = a;  fore[i] = AW['1'].fore[i]; }
+        else      { sgn[i] = -b2; fore[i] = AW['-1'].fore[i]; }
       }
       // a uniform grid, so 'nearest' is a look at twenty-seven cells
       let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -833,7 +851,7 @@ export async function mount(canvas, opts){
         const ax = Math.min(dim[0]-1, Math.max(0, (x - lo[0]) / CELL | 0));
         const ay = Math.min(dim[1]-1, Math.max(0, (y - lo[1]) / CELL | 0));
         const az = Math.min(dim[2]-1, Math.max(0, (z - lo[2]) / CELL | 0));
-        let acc = 0, wsum = 0, best = -1, bd = Infinity;
+        let acc = 0, acc2 = 0, wsum = 0, best = -1, bd = Infinity;
         for(let i2 = -2; i2 <= 2; i2++) for(let j2 = -2; j2 <= 2; j2++) for(let k2 = -2; k2 <= 2; k2++){
           const x2 = ax+i2, y2 = ay+j2, z2 = az+k2;
           if(x2 < 0 || y2 < 0 || z2 < 0 || x2 >= dim[0] || y2 >= dim[1] || z2 >= dim[2]) continue;
@@ -845,18 +863,19 @@ export async function mount(canvas, opts){
             if(d2 < bd){ bd = d2; best = i3; }
             if(d2 > R2) continue;
             const w2 = 1 / (d2 + 1e-4);
-            acc += sgn[i3] * w2; wsum += w2;
+            acc += sgn[i3] * w2; acc2 += fore[i3] * w2; wsum += w2;
           }
         }
-        if(wsum > 0) return acc / wsum;
-        return best < 0 ? 0 : sgn[best];
+        if(wsum > 0) return [acc / wsum, acc2 / wsum];
+        return best < 0 ? [0, 0] : [sgn[best], fore[best]];
       };
     })();
     const armAttr = d => {
-      const n2 = d.position.length / 3, a = new Float32Array(n2);
+      const n2 = d.position.length / 3, a = new Float32Array(n2 * 2);
       for(let i = 0; i < n2; i++){
-        const w = armField(d.position[i*3], d.position[i*3+1], d.position[i*3+2]);
-        a[i] = Math.abs(w) < .004 ? 0 : w;
+        const q = armField(d.position[i*3], d.position[i*3+1], d.position[i*3+2]);
+        a[i*2]   = Math.abs(q[0]) < .004 ? 0 : q[0];
+        a[i*2+1] = q[1] < .004 ? 0 : Math.min(q[1], Math.abs(q[0]));
       }
       return a;
     };
@@ -1021,6 +1040,9 @@ export async function mount(canvas, opts){
         if(!p2.shaded) continue;
         const g2 = sampleOcclusion(grid, p2.d.position, p2.d.normal,
                                    { strength:.70, floor:.44, reach:1.2 });
+        // and smoothed over the part's own surface, or the voxel grid
+        // shows through as blotches on a face seen close up
+        if(g2) relaxScalar(g2, p2.d.index, p2.d.position.length / 3, 4);
         const cr = p2.d.__crease;
         const n2 = p2.d.position.length / 3;
         const c = new Float32Array(n2 * 3);
@@ -1033,6 +1055,38 @@ export async function mount(canvas, opts){
       for(const p2 of parts){
         const m = geom(p2.d);
         m.material = DEF.attach(p2.mat, !!p2.d.__expr, !!p2.d.__arm);
+        /* Hair does not go in the shadow map under the film look.
+           A thousand alpha-tested cards resolved at eight millimetres a
+           texel do not cast a fringe shadow, they cast a handful of
+           hard grey blobs, and on a turned cheek that is the single
+           loudest thing in the picture. The contact-shadow pass already
+           darkens a forehead under a fringe, smoothly and in the
+           geometry's own neighbourhood, which is the shadow that was
+           actually wanted. */
+        if(FILM && (p2.tag === 'hair' || p2.tag === 'cap' ||
+                    p2.tag === 'brows' || p2.tag === 'lashes'))
+          m.castShadow = false;
+        /* And skin does not RECEIVE the shadow map.
+
+           A shadow map covering a whole figure resolves a cheek at
+           about seven millimetres a texel, and a cheek on a turned head
+           sits almost edge-on to the key -- which is the exact
+           condition for shadow acne. It showed as a hard-edged grey
+           lobe across the cheekbone, and it survived being blamed on
+           the blush map, the painted shading, the crease pass, the
+           occlusion grid, the curvature estimate and the hair's own
+           shadow, every one of which was tested and exonerated before
+           the light was.
+
+           No amount of bias fixes a surface that is parallel to the
+           light; what fixes it is not asking. The shadow that matters
+           on skin is the contact shadow, which this renderer already
+           computes per-vertex over the geometry's own neighbourhood --
+           a sleeve on an arm, a fringe on a forehead, a chin on a neck
+           -- and that pass sees every part, including the ones that no
+           longer go in the map. The map keeps doing what it is good at:
+           the figure on the floor, and cloth on cloth. */
+        if(FILM && p2.tag === 'body') m.receiveShadow = false;
         /* The parts that ride on the head are rigid objects on a group
            that turns; everything else is deformed in its own vertex
            shader. Both use the same pivot and the same angles, so a
@@ -1061,6 +1115,9 @@ export async function mount(canvas, opts){
       U.uArmD.value.set(Math.abs(A1.d[0]), A1.d[1], A1.d[2]);
       U.uArmT.value.set(A1.L * .03, A1.L * .26);
       U.uArmR.value.set(A1.L * .15, A1.L * .27);
+      const ER = AW['1'].elbow, EL = AW['-1'].elbow;
+      U.uElR.value.set(ER[0], ER[1], ER[2]);
+      U.uElL.value.set(EL[0], EL[1], EL[2]);
     }
 
     /* headGroup turns about the neck, so it is PLACED at the neck and
@@ -1152,6 +1209,7 @@ export async function mount(canvas, opts){
     U.uHeadA.value.set(st.headX, st.headY);
     U.uExpr.value.set(st.blink, st.smile, st.wide);
     U.uArmA.value.set(st.armL, st.armR);
+    U.uElbA.value.set(st.elbL, st.elbR);
     if(headGroup){
       // XYZ order is Rx * Ry, which is the order the shader turns the
       // skull in: yaw first, then pitch on the yawed head.

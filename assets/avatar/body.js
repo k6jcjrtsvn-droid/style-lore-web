@@ -120,7 +120,60 @@ export function armWeights(B, opt){
       }
       const t = w; w = next; next = t;
     }
-    out[s] = { w, along };
+    /* And the forearm: the part of the arm beyond the elbow, relaxed the
+       same way and over the same vertices. A second bone is what a wave
+       needs -- with one, an arm can only swing out from the shoulder,
+       and past about thirty degrees of that a fitted sleeve's armhole
+       stops stretching and starts opening. Hinging at the elbow moves
+       the hand a long way while barely moving the sleeve at all. */
+    const tE = (B.axis[s] ? B.axis[s].L : 6.5) * (o.elbowAt == null ? .46 : o.elbowAt);
+    const span = o.elbowSpan == null ? .95 : o.elbowSpan;
+    let f = new Float32Array(n);
+    for(const key in B.cls){
+      const i = +key;
+      if(!mine[i]) continue;
+      const a = B.cls[i];
+      f[i] = smooth((a[0] - tE) / span) * smooth((1.75 - a[1]) / 0.75);
+    }
+    let nf = new Float32Array(n);
+    for(let p2 = 0; p2 < passes; p2++){
+      for(let i = 0; i < n; i++){
+        if(!mine[i]){ nf[i] = 0; continue; }
+        const a = adj.start[i], b2 = adj.start[i+1];
+        if(b2 <= a){ nf[i] = f[i]; continue; }
+        let sum = f[i], cnt = 1;
+        for(let k = a; k < b2; k++){ const j = adj.list[k]; if(!mine[j]) continue; sum += f[j]; cnt++; }
+        nf[i] = sum / cnt;
+      }
+      const t2 = f; f = nf; nf = t2;
+    }
+    // a vertex cannot be more forearm than it is arm
+    for(let i = 0; i < n; i++) if(f[i] > w[i]) f[i] = w[i];
+    /* Normalised, because the relax does not conserve a plateau at the
+       far end: the hand came out at about three quarters and a hinge
+       commanded to a hundred and fifteen degrees bent to eighty. The
+       field's shape is what matters; its height is arbitrary. */
+    let fmax = 0;
+    for(let i = 0; i < n; i++) if(f[i] > fmax) fmax = f[i];
+    if(fmax > 1e-4) for(let i = 0; i < n; i++) f[i] = Math.min(1, f[i] / fmax);
+
+    /* The elbow itself, measured on the POSED body. cls is a
+       classification of the rest mesh and survives every morph, so it
+       picks the right vertices; where those vertices have ended up is
+       what the hinge has to turn about. */
+    let ex = 0, ey = 0, ez = 0, cnt2 = 0;
+    for(const key in B.cls){
+      const i = +key;
+      if(!mine[i]) continue;
+      const a = B.cls[i];
+      if(Math.abs(a[0] - tE) > .42 || a[1] > 1.0) continue;
+      ex += v[i*3]; ey += v[i*3+1]; ez += v[i*3+2]; cnt2++;
+    }
+    const E = cnt2 ? [ex/cnt2, ey/cnt2, ez/cnt2]
+                   : [B.axis[s].S[0] + B.axis[s].d[0]*tE,
+                      B.axis[s].S[1] + B.axis[s].d[1]*tE,
+                      B.axis[s].S[2] + B.axis[s].d[2]*tE];
+    out[s] = { w, along, fore: f, elbow: E, elbowT: tE };
   }
   return out;
 }
@@ -1264,6 +1317,34 @@ export function buildOcclusionGrid(occluders, opt){
 /* Fire a handful of short rays from every vertex and count what they
    run into. Built once for the whole figure and queried per part --
    voxelising the figure again for each part was most of the cost. */
+/* Smooth a per-vertex number over the mesh's own edges.
+
+   The occlusion is eight rays against a voxel grid a quarter of a unit
+   across, which is the right cost for a figure seen whole and plainly
+   visible as blotches on a cheek once the camera can get close. The
+   shape it finds is right; the resolution it finds it at is not. A few
+   Laplacian passes over the surface take out the voxel and leave the
+   shadow, and they do it in the geometry's own neighbourhood rather
+   than in space, so the shadow under a chin does not bleed onto the
+   neck across the gap between them. */
+export function relaxScalar(vals, index, n, passes){
+  if(!vals) return vals;
+  const adj = buildAdjacency(index, n);
+  let a = vals, b = new Float32Array(n);
+  for(let p = 0; p < (passes == null ? 3 : passes); p++){
+    for(let i = 0; i < n; i++){
+      const s0 = adj.start[i], s1 = adj.start[i+1];
+      if(s1 <= s0){ b[i] = a[i]; continue; }
+      let sum = a[i] * 1.6, cnt = 1.6;
+      for(let k = s0; k < s1; k++){ sum += a[adj.list[k]]; cnt++; }
+      b[i] = sum / cnt;
+    }
+    const t = a; a = b; b = t;
+  }
+  if(a !== vals) vals.set(a);
+  return vals;
+}
+
 export function sampleOcclusion(grid, P, N, opt){
   if(!grid) return null;
   const o = opt || {};
