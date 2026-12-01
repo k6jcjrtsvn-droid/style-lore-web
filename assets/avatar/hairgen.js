@@ -61,8 +61,31 @@ export function capFront(style, base){
 }
 
 /* scalpPos / scalpNrm are flat arrays, scalpTris a flat index array. */
-export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices){
-  const o = STYLISED[style] || STYLISED.long;
+export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices, opt){
+  const o0 = STYLISED[style] || STYLISED.long;
+  /* Drawn hair is not a thousand strands, it is a dozen shapes.
+
+     A realistic head of hair on a drawn face is one of the loudest
+     wrong notes there is -- the face says illustration and the hair
+     says photograph. The fix is not a different texture, it is fewer
+     and much wider cards: a third as many at two and a half times the
+     width covers the same scalp with clumps instead of fibres, and a
+     clump is what every animated head of hair is made of. The strand
+     texture then reads as the grain inside a clump, which is exactly
+     what it should be. */
+  const CL = (opt && opt.clump) || 1, DEN = (opt && opt.density) || 1;
+  const o = CL === 1 && DEN === 1 ? o0
+          : Object.assign({}, o0, { width: o0.width * CL,
+                                    cards: Math.max(60, Math.round(o0.cards * DEN)) });
+  /* A card takes one vertical slice of the strand texture across its
+     width. Widening the card without widening the slice stretches that
+     slice -- the strands get fat and blurry and the clump reads as a
+     torn paper ribbon, which is exactly what the first attempt looked
+     like. A wide card has to take a PROPORTIONALLY wider piece of the
+     texture, so the strands inside it stay the width of strands and
+     there are simply more of them. That is what a clump is. */
+  const USPAN = Math.max(1, CL);
+  const FLY = (opt && opt.fly) != null ? opt.fly : 1;
   slices = slices || 8;
   const rng = new RNG(seed == null ? 3 : seed);
   const V = i => [scalpPos[i*3], scalpPos[i*3+1], scalpPos[i*3+2]];
@@ -110,7 +133,7 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices){
      ones hiding the cap's edge now, so there are more of them. */
   const LAYERS = [[Math.floor(o.cards * .60), .34, .80, .004, 0],
                   [o.cards,                   1.0, 1.0, .040, 0],
-                  [Math.floor(o.cards * .07), .46,  .50, .062, 1],
+                  [Math.floor(o.cards * .07 * FLY), .46,  .50, .062, 1],
                   [Math.floor(o.cards * .55), .20,  .55, .012, 2]];
   for(const [count, lenK, widK, shell, mode] of LAYERS){
     for(let k = 0; k < count; k++){
@@ -211,8 +234,8 @@ export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices){
         const geo = norm(cross(sd, d));
         const fn = norm([nrm[0]*.72+geo[0]*.28, nrm[1]*.72+geo[1]*.28, nrm[2]*.72+geo[2]*.28]);
         const half = wid * (1 - .62 * Math.pow(t, 1.4)) * .5;
-        if(s === 0) uslice = rng.randrange(slices);
-        const u0 = uslice / slices, u1b = (uslice + 1) / slices;
+        if(s === 0) uslice = rng.randrange(Math.max(1, slices - Math.ceil(USPAN) + 1));
+        const u0 = uslice / slices, u1b = (uslice + USPAN) / slices;
         const shade = (.30 + .38 * Math.pow(t, .8)) * bright;
         for(const [sgn, uu] of [[-1, u0], [1, u1b]]){
           const q = add(p, mul(sd, sgn * half));

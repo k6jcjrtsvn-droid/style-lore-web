@@ -5,7 +5,8 @@
    until someone actually opens the 3D view. The app's own 2D figure is
    untouched and is still what the feed, the profile and Lorey use. */
 import * as THREE from '../three.module.js';
-import { loadBase, applyMix, groupCentre, styliseHead, shapeFor, sliderMix, MACRO_NEUTRAL }
+import { loadBase, applyMix, groupCentre, styliseHead, shapeFor, sliderMix, MACRO_NEUTRAL,
+         warp, toonBlobs }
   from './avatar.js';
 import { makeBody, armsDown, armWeights, bodyNormals, refine, obscurance, relaxScalar,
          buildOcclusionGrid, sampleOcclusion } from './body.js';
@@ -47,7 +48,7 @@ function eyeTex(THREE, hex, film){
   const col = new THREE.Color(hex);
   const hx = '#' + col.getHexString();
   const dark = '#' + col.clone().multiplyScalar(.30).getHexString();
-  const lit  = '#' + col.clone().lerp(new THREE.Color(0xffffff), .50).getHexString();
+  const lit  = '#' + col.clone().lerp(new THREE.Color(0xffffff), film ? .68 : .50).getHexString();
 
   /* The sclera is not white. It is a warm grey that goes pink into the
      corners, and it has vessels in it. A pure white eyeball is the
@@ -64,7 +65,7 @@ function eyeTex(THREE, hex, film){
   warm.addColorStop(.5, 'rgba(255,255,255,0)');
   warm.addColorStop(1,  'rgba(188,126,116,.62)');
   g.fillStyle = warm; g.fillRect(0, 0, N, N);
-  const cx = N/2, cy = N/2, IR = N * (film ? 0.238 : 0.175);
+  const cx = N/2, cy = N/2, IR = N * (film ? 0.345 : 0.175);
   let seed = 0x9e3779b9;
   const rnd = () => {
     seed = (Math.imul(seed ^ (seed >>> 15), 2246822507) ^ 0x165667b1) >>> 0;
@@ -116,7 +117,8 @@ function eyeTex(THREE, hex, film){
   g.strokeStyle = 'rgba(255,255,255,.13)'; g.lineWidth = IR*.055;
   g.beginPath(); g.arc(cx, cy, IR*.42, 0, 7); g.stroke();
   // and the limbal ring, which is what makes an iris sit IN an eye
-  g.lineWidth = IR*.16; g.strokeStyle = 'rgba(6,4,10,.85)';
+  g.lineWidth = IR * (film ? .10 : .16);
+  g.strokeStyle = film ? 'rgba(10,8,18,.60)' : 'rgba(6,4,10,.85)';
   g.beginPath(); g.arc(cx, cy, IR*.945, 0, 7); g.stroke();
   g.fillStyle = '#05030a';
   g.beginPath(); g.arc(cx, cy, IR*.27, 0, 7); g.fill();
@@ -328,7 +330,10 @@ const MAX_CURV = 0.25;            // 1/mm, i.e. a radius of 4 mm
 function terrace(x){
   const sm = (a, b, t) => { t = Math.max(0, Math.min(1, (t - a) / (b - a)));
                             return t * t * (3 - 2 * t); };
-  return 0.105 + 0.495 * sm(0.22, 0.40, x) + 0.400 * sm(0.58, 0.86, x);
+  /* Tighter terraces. A wide soft ramp between two levels is just a
+     smooth ramp with extra steps; what reads as drawn is a short, firm
+     transition and a long flat plateau either side of it. */
+  return 0.090 + 0.510 * sm(0.25, 0.38, x) + 0.410 * sm(0.57, 0.78, x);
 }
 
 /* Terracing the VALUE while keeping the profile's hue is right at the
@@ -346,6 +351,49 @@ function filmTint(v, lum, out){
     const chroma = lum > 1e-4 ? Math.min(1.55, v[k] / lum) : 1;
     out[k] = t * (1 + (chroma - 1) * keep * 0.95);
   }
+}
+
+/* Terrace the light that actually leaves the surface.
+
+   Putting the steps in the scattering table only terraces the DIRECT
+   diffuse, and in a room bright enough for an animated feature the
+   indirect term is half the picture -- so the steps were being filled
+   back in by ambient and the face came out smoothly shaded after all.
+   What reads as drawn is a short transition and a long flat plateau in
+   the FINAL value, which means doing it after the two are summed.
+
+   Mixed rather than replaced: all the way to hard levels throws away
+   the scattering, the contact shadows and the form, and gives a face
+   made of flat stickers. About three quarters of the way is where it
+   stops looking like a photograph and still looks like a head. */
+export function withToonLevels(THREE, m, amount){
+  const prev = m.onBeforeCompile;
+  const prevKey = m.customProgramCacheKey;
+  m.onBeforeCompile = sh => {
+    if(prev) prev(sh);
+    sh.uniforms.toonAmt = { value: amount };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' +
+        'uniform float toonAmt;\n' +
+        'float loreLevels(float x){\n' +
+        '  return 0.115\n' +
+        '    + 0.255 * smoothstep(0.14, 0.27, x)\n' +
+        '    + 0.300 * smoothstep(0.42, 0.56, x)\n' +
+        '    + 0.330 * smoothstep(0.72, 0.88, x);\n' +
+        '}')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' +
+        '{ vec3 d = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;\n' +
+        '  float L = max(max(d.r, d.g), d.b);\n' +
+        '  if(L > 1e-4){\n' +
+        '    float q = mix(L, loreLevels(L), toonAmt);\n' +
+        '    reflectedLight.directDiffuse = d * (q / L);\n' +
+        '    reflectedLight.indirectDiffuse = vec3(0.0);\n' +
+        '  } }');
+  };
+  m.customProgramCacheKey = function(){
+    return (prevKey ? prevKey.call(this) : '') + '|toon' + amount;
+  };
+  return m;
 }
 
 export function skinLUT(THREE, style){
@@ -532,7 +580,7 @@ export async function mount(canvas, opts){
   r.setSize(W, H, false);
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = FILM ? .76 : .66;
+  r.toneMappingExposure = FILM ? .80 : .66;
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -649,7 +697,10 @@ export async function mount(canvas, opts){
          same colour reads as putty. */
       color:(() => { const c = new THREE.Color().setRGB(...(SKIN[skinKey] || SKIN.s4));
                      if(FILM){ const h = {}; c.getHSL(h);
-                               c.setHSL(h.h, Math.min(1, h.s * 1.34), h.l * 1.03); }
+                               // and warmer: the terrace lifts the shadow
+                               // toward the ambient, which is cool, and a
+                               // cool shadow on pale skin reads as wax
+                               c.setHSL(h.h * .97, Math.min(1, h.s * 1.52), h.l * 1.02); }
                      return c; })(),
       vertexColors:true,
       roughness:1, metalness:0, roughnessMap:SK.rough, normalMap:SK.normal,
@@ -692,15 +743,26 @@ export async function mount(canvas, opts){
              it is turned down and given a colour that mostly adds warmth
              rather than removing light. */
           '  b = mix(b, b * ' + (FILM ? 'vec3(1.08,0.88,0.86)' : 'vec3(1.10,0.74,0.70)') +
-          ', wm.r * ' + (FILM ? '0.30' : '0.42') + ');\n' +
-          '  b = mix(b, b * vec3(0.70,0.48,0.44), wm.g * ' + (FILM ? '0.26' : '0.75') + ');\n' +
-          '  b *= (' + (FILM ? '0.86 + 0.14' : '0.66 + 0.34') + ' * mk.a);\n' +
+          ', wm.r * ' + (FILM ? '0.11' : '0.42') + ');\n' +
+          /* Painted shading goes almost entirely under the film look.
+             Terraced light turns a soft painted wedge into a hard
+             bordered patch -- the map was drawn to be hidden inside a
+             photographic falloff that is no longer there, and what is
+             left of it reads as a bruise on the cheek. The lighting
+             does the shading now; the map keeps only a trace. */
+          '  b = mix(b, b * vec3(0.70,0.48,0.44), wm.g * ' + (FILM ? '0.09' : '0.75') + ');\n' +
+          '  b *= (' + (FILM ? '0.93 + 0.07' : '0.66 + 0.34') + ' * mk.a);\n' +
           '  b = mix(b, lipColor, mk.b * 0.88);\n' +
           '  b = mix(b, browColor * 0.92, mk.r * 0.42);\n' +
           '  b = mix(b, vec3(0.10,0.07,0.07), mk.g * 0.70);\n' +
           '  diffuseColor.rgb = b; }');
     };
-    return withSkinScatter(THREE, withDetail(THREE, m, PORE, 34, FILM ? .22 : .95), SSS);
+    const sk = withSkinScatter(THREE, withDetail(THREE, m, PORE, 34, FILM ? .22 : .95), SSS);
+    /* Half way, not three quarters. At .74 the terraces stopped
+       describing the form and started describing the mesh -- hard edges
+       appeared along the jaw and under the cheek that were the
+       geometry's own noise being quantised, not shapes anyone drew. */
+    return FILM ? withToonLevels(THREE, sk, .50) : sk;
   };
   const cardMat = hex => withTransmit(THREE, new THREE.MeshPhysicalMaterial({
     color:hex, map:STRAND, alphaTest:.40, transparent:false, vertexColors:true,
@@ -749,18 +811,46 @@ export async function mount(canvas, opts){
      body's UVs now, so it tiles across them properly instead of sampling
      one texel for the whole shirt, which is what the roughness map had
      been doing. */
-  const clothMat = (hex, rough) => new THREE.MeshPhysicalMaterial({
+  const clothMat = (hex, rough) => (FILM ? m2 => withToonLevels(THREE, m2, .34) : m2 => m2)(new THREE.MeshPhysicalMaterial({
     color:hex, vertexColors:true,
     roughness:rough == null ? .86 : rough, metalness:0,
     roughnessMap:SK.rough, normalMap:FABRIC,
     normalScale:new THREE.Vector2(FILM ? .09 : .20, FILM ? .09 : .20),
     sheen:FILM ? .45 : .7, sheenRoughness:.75,
     sheenColor:new THREE.Color(0xffffff), envMapIntensity:FILM ? .62 : .85,
-    side:THREE.DoubleSide });
+    side:THREE.DoubleSide }));
   const leather = hex => new THREE.MeshPhysicalMaterial({
     color:hex == null ? 0x16161a : hex, vertexColors:true,
     roughness:.34, metalness:0, clearcoat:.85,
     clearcoatRoughness:.22, envMapIntensity:1.2, side:THREE.DoubleSide });
+
+  /* What morph targets still do better than the warp: anything that is
+     a feature's own shape rather than its size. The eye opening, the
+     brow sitting high and arched, small ears, a short philtrum, slimmer
+     limbs -- all of these exist as authored targets and all of them are
+     part of the look. Offsets, not overrides: every slider still moves
+     from here. */
+  const TOON_MIX = [
+    ['eyes/l-eye-height2-incr', .26], ['eyes/r-eye-height2-incr', .26],
+    ['eyes/l-eye-height1-incr', .22], ['eyes/r-eye-height1-incr', .22],
+    ['eyes/l-eye-height3-incr', .22], ['eyes/r-eye-height3-incr', .22],
+    ['eyebrows/eyebrows-trans-up', .80], ['eyebrows/eyebrows-angle-up', .35],
+    ['l-ear-scale-decr', 0], ['ears/l-ear-scale-decr', .45], ['ears/r-ear-scale-decr', .45],
+    ['nose/nose-point-up', .40], ['nose/nose-hump-decr', .45],
+    ['nose/nose-nostrils-width-decr', .55], ['nose/nose-base-up', .30],
+    ['nose/nose-flaring-decr', .45], ['nose/nose-volume-decr', .25],
+    ['mouth/mouth-upperlip-volume-incr', .30], ['mouth/mouth-lowerlip-volume-incr', .40],
+    ['mouth/mouth-cupidsbow-incr', .45], ['mouth/mouth-angles-up', .34],
+    ['mouth/mouth-scale-vert-decr', .25],
+    ['chin/chin-bones-decr', .35], ['chin/chin-prominent-decr', .25],
+    ['head/head-age-decr', .40], ['head/head-round', .30],
+    ['neck/neck-scale-horiz-decr', .42], ['neck/neck-scale-vert-incr', .30],
+    ['armslegs/l-upperarm-scale-horiz-decr', .22], ['armslegs/r-upperarm-scale-horiz-decr', .22],
+    ['armslegs/l-lowerarm-scale-horiz-decr', .22], ['armslegs/r-lowerarm-scale-horiz-decr', .22],
+    ['armslegs/l-upperleg-scale-horiz-decr', .18], ['armslegs/r-upperleg-scale-horiz-decr', .18],
+    ['armslegs/l-lowerleg-scale-horiz-decr', .18], ['armslegs/r-lowerleg-scale-horiz-decr', .18],
+    ['armslegs/l-hand-scale-decr', .20], ['armslegs/r-hand-scale-decr', .20],
+  ].filter(t => t[1] > 0);
 
   function update(fig, kibbeTypeId, opt2){
     if(!alive) return 0;
@@ -777,15 +867,30 @@ export async function mount(canvas, opts){
     const mix = MACRO_NEUTRAL
       .concat(shapeFor(B, vec))
       .concat(sliderMix(B, fig.body, fig.face))
-      .concat(FILM ? [['eyes/l-eye-scale-incr', .34], ['eyes/r-eye-scale-incr', .34],
-                      ['eyes/l-eye-height2-incr', .20], ['eyes/r-eye-height2-incr', .20]] : []);
+      .concat(FILM ? TOON_MIX : []);
     const { body, helper } = applyMix(B, mix);
     const eL = groupCentre(B, helper, 'helper-l-eye');
     const eR = groupCentre(B, helper, 'helper-r-eye');
     const eyeY = (eL[1]+eR[1])*.5, eyeZ = (eL[2]+eR[2])*.5;
     const gap = Math.abs(eL[0]-eR[0]) || 1;
-    styliseHead(body, eyeY, eyeZ, gap, 1.12);
-    styliseHead(helper, eyeY, eyeZ, gap, 1.12);
+    /* The proportions, before anything is measured off them.
+
+       An animated heroine is about six heads tall, not eight, and that
+       one number does more for whether a figure reads as drawn than
+       every shading choice put together. Growing the head about the
+       chin by 1.40 takes this figure from 7.9 heads to 5.9. Then the
+       face itself is reshaped -- a cranium that puts the eye line below
+       the middle of the head, eyes a third wider, a button nose, a
+       small round jaw -- because no morph target authored from human
+       scans goes anywhere near those, and turning the eye slider up
+       just makes a person with large eyes.
+
+       Both arrays, every time: the body is the face, and the helper
+       array is the eyeballs, the lashes and the teeth inside it. */
+    const HEADK = FILM ? 1.40 : 1.12;
+    if(FILM) warp([body, helper], toonBlobs(eL, eR, eyeY - gap * 2.0, { amount: 1 }));
+    styliseHead(body, eyeY, eyeZ, gap, HEADK);
+    styliseHead(helper, eyeY, eyeZ, gap, HEADK);
 
     /* The eye landmarks AFTER styliseHead: the head is scaled there, so
        anything measured before it is measured on a different head. */
@@ -893,10 +998,20 @@ export async function mount(canvas, opts){
        alone or from the arm alone. */
     const fast2 = !!(opt2 && opt2.fast);
     const parts = [];
+    /* The crease pass, smoothed and -- under the film look -- turned
+       well down. It is a cavity term computed per vertex, and on a
+       drawn head, whose cheek is now a hard round mass meeting a
+       socket, it finds a deep crease where an artist would draw none:
+       a grey wedge from under the eye to the jaw, on the LIT side,
+       which is how it was eventually told apart from everything that
+       depends on the light. Drawn faces get their form from the
+       lighting, not from a cavity map. */
     const crease = (d, st, fl) => {
       if(!d) return d;
       const ao = obscurance(d.position, d.normal, d.index,
-                            { strength: st == null ? .55 : st, floor: fl == null ? .62 : fl });
+                            { strength: (st == null ? .55 : st) * (FILM ? .34 : 1),
+                              floor: fl == null ? .62 : fl });
+      if(ao) relaxScalar(ao, d.index, d.position.length / 3, FILM ? 5 : 2);
       d.__crease = ao;
       return d;
     };
@@ -967,20 +1082,31 @@ export async function mount(canvas, opts){
     // slider reaches them here instead.
     const browW = .55 + 1.05 * (fig.face && fig.face.browThick != null
                                 ? Math.max(0, Math.min(1, +fig.face.browThick)) : .5);
-    add(buildBrows(body, nrm, eLs, eRs, 11, { weight: browW }), browMat(hairHex), 'brows', false, false, true);
+    // A drawn brow is a thin high arch, not a hedge. The slider still
+    // moves from here; it just starts a long way lighter.
+    add(buildBrows(body, nrm, eLs, eRs, 11, { weight: browW * (FILM ? .40 : 1) }),
+        browMat(hairHex), 'brows', false, false, true);
 
     // the eyes, from the morphed helper spheres
     for(const g of ['helper-l-eye', 'helper-r-eye']){
       const ids = B.helpers[g];
       if(!ids || !ids.length) continue;
-      const c = groupCentre(B, helper, g);
+      let c = groupCentre(B, helper, g);
       let rad = 0;
+      // (c is reseated below under the film look)
       for(const i of ids)
         rad = Math.max(rad, Math.hypot(helper[i*3]-c[0], helper[i*3+1]-c[1], helper[i*3+2]-c[2]));
       /* Each eye turns about its own centre, so the group holding them
          is placed at the eye and the ball is drawn at the origin.
          Rotating a ball that sits off to the side of its parent's origin
          swings it out of the socket instead of turning it. */
+      /* The ball sits INSIDE the socket. The warp grows the eye region
+         and the ball with it, and a ball grown to match a socket has
+         no lid over it -- it reads as a sphere glued to the front of
+         the face. Taking a tenth off it and setting it back a little
+         puts the lid back on top of the iris, which is where every
+         drawn eye keeps it. */
+      if(FILM){ rad *= .93; c = [c[0], c[1], c[2] - gapS * .07]; }
       const eb = eyeball(c, rad, 0x5d7f52);
       eb.position.set(0, 0, 0);
       const socket = new THREE.Group();
@@ -994,7 +1120,7 @@ export async function mount(canvas, opts){
         { ids: B.helpers['helper-' + sd + '-eyelashes-2'], upper:true,
           count:112, len:.30, wid:.022, up:.55, fwd:.80, sweep:.55, curl:.45 },
         { ids: B.helpers['helper-' + sd + '-eyelashes-1'], upper:false,
-          count:62, len:.15, wid:.020, up:.70, fwd:.70, sweep:.35, curl:.10 },
+          count:FILM ? 22 : 62, len:.15, wid:.020, up:.70, fwd:.70, sweep:.35, curl:.10 },
       ], c, rad, 17, c[0]);
       add(lash, lashMat(), 'lashes', false, false, true);
     }
@@ -1011,13 +1137,19 @@ export async function mount(canvas, opts){
          is, because at this distance the teeth are the better part of a
          centimetre across. */
       const mid = (eL2[1]+eR2[1])*.5;
-      const cap = scalp(body, B.index, nrm, mid, { front:.76, thick:.030 });
-      const und = scalp(body, B.index, nrm, mid, { front:capFront(fig.hair, .76), thick:.030 });
+      /* The hairline comes down on a drawn head. The cranium warp adds
+         a third of a head of forehead above the brow, and a hairline
+         left where it was turns that into a bare dome. */
+      const HL = FILM ? .76 : .76;
+      const cap = scalp(body, B.index, nrm, mid, { front:HL, thick:.030 });
+      const und = scalp(body, B.index, nrm, mid, { front:capFront(fig.hair, HL), thick:.030 });
       if(und){
         add({ position:und.pos, normal:und.nrm, index:und.tris, n:und.pos.length/3 },
             capMat(hairHex), 'cap', false, false, true);
       }
-      if(cap) add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7), cardMat(hairHex), 'hair', false, true, true);
+      if(cap) add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7, 8,
+                            FILM ? { clump: 2.20, density: 0.58, fly: 0.30 } : null),
+                  cardMat(hairHex), 'hair', false, true, true);
     }
 
     /* Now that every part exists, the contact shadows. Everything is an
@@ -1184,7 +1316,7 @@ export async function mount(canvas, opts){
   function rig(span){
     if(rigged) return;
     rigged = 1;
-    const key = new THREE.DirectionalLight(FILM ? 0xfff0dc : 0xfff1e2, FILM ? 1.70 : 1.45);
+    const key = new THREE.DirectionalLight(FILM ? 0xfff0dc : 0xfff1e2, FILM ? 2.05 : 1.45);
     key.position.set(-span*.7, span*1.05, span*.85);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -span*.45; key.shadow.camera.right = span*.45;
@@ -1192,7 +1324,7 @@ export async function mount(canvas, opts){
     key.shadow.camera.far = span*4; key.shadow.bias = -.0012;
     key.shadow.normalBias = span*.013; key.shadow.radius = FILM ? 10 : 6;
     scene.add(key);
-    const fill = new THREE.DirectionalLight(FILM ? 0xbcd2f4 : 0xa8c4ec, FILM ? .54 : .50);
+    const fill = new THREE.DirectionalLight(FILM ? 0xbcd2f4 : 0xa8c4ec, FILM ? .42 : .50);
     fill.position.set(span*.9, span*.45, span*.7); scene.add(fill);
     const rimL = new THREE.DirectionalLight(FILM ? 0xffe6c4 : 0xffeedc, FILM ? 1.95 : 1.65);
     rimL.position.set(span*.35, span*.9, -span*1.0); scene.add(rimL);

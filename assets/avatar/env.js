@@ -38,10 +38,10 @@ export function studioEnv(THREE, renderer, opts){
      times, warm above and cool-neutral below. That one change is most
      of the difference between 'photographed in a studio' and 'drawn'. */
   const film = o.look === 'film';
-  const SKY   = o.top     || (film ? [0.190, 0.212, 0.262] : [0.038, 0.044, 0.060]);
-  const MID   = o.mid     || (film ? [0.138, 0.148, 0.176] : [0.018, 0.020, 0.025]);
-  const HORIZ = o.horizon || (film ? [0.112, 0.106, 0.112] : [0.009, 0.009, 0.011]);
-  const FLOOR = o.floor   || (film ? [0.098, 0.082, 0.068] : [0.005, 0.005, 0.006]);
+  const SKY   = o.top     || (film ? [0.150, 0.165, 0.205] : [0.038, 0.044, 0.060]);
+  const MID   = o.mid     || (film ? [0.112, 0.118, 0.140] : [0.018, 0.020, 0.025]);
+  const HORIZ = o.horizon || (film ? [0.098, 0.090, 0.092] : [0.009, 0.009, 0.011]);
+  const FLOOR = o.floor   || (film ? [0.096, 0.076, 0.058] : [0.005, 0.005, 0.006]);
   const ramp = (v) => {
     if(v < 0.46) return mix3(SKY, MID, v / 0.46);
     if(v < 0.52) return mix3(MID, HORIZ, (v - 0.46) / 0.06);

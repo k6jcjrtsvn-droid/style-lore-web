@@ -139,6 +139,126 @@ export function styliseHead(v, eyeY, eyeZ, gap, headK){
   return v;
 }
 
+/* Reshape a region of the mesh by scaling it about a point.
+
+   A morph target can only say more or less of something a human being
+   varies by, and an animated face is not a human being with the dials
+   turned up: its eyes are a third of the width of its head, its nose is
+   a quarter the length of a real one, and its cranium is the size of
+   the rest of the face again. No combination of targets authored from
+   human scans reaches that, which is why turning the eye-size slider up
+   made a person with large eyes rather than a drawn character.
+
+   So the proportions are a warp instead. Each blob is a centre, three
+   radii, and three scale factors, with an optional gate so a blob can
+   take the skull without taking the jaw with it. Everything falls off
+   smoothly to nothing at the edge of its ellipsoid, so no blob can tear
+   the mesh however hard it is pushed -- and every array that describes
+   the same head goes through the same warp, which is how the eyeballs,
+   the lashes and the teeth stay in the face when the face changes. */
+export function warp(arrays, blobs){
+  const sm = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  for(const b of blobs){
+    const c = b.c, r = b.r, k = b.s;
+    const rx = r[0] || 1e-6, ry = r[1] || 1e-6, rz = r[2] || 1e-6;
+    const g = b.gate;                       // [y0, y1]: 0 at y0, 1 at y1
+    for(const v of arrays){
+      if(!v) continue;
+      for(let i = 0; i < v.length; i += 3){
+        const dx = v[i] - c[0], dy = v[i+1] - c[1], dz = v[i+2] - c[2];
+        const ax = dx / rx, ay = dy / ry, az = dz / rz;
+        const d = Math.sqrt(ax*ax + ay*ay + az*az);
+        if(d >= 1) continue;
+        let w = 1 - sm(d);
+        if(g) w *= sm((v[i+1] - g[0]) / ((g[1] - g[0]) || 1e-6));
+        if(w <= 1e-4) continue;
+        const t = b.t;
+        v[i]   = c[0] + dx * (1 + (k[0] - 1) * w) + (t ? t[0] * w : 0);
+        v[i+1] = c[1] + dy * (1 + (k[1] - 1) * w) + (t ? t[1] * w : 0);
+        v[i+2] = c[2] + dz * (1 + (k[2] - 1) * w) + (t ? t[2] * w : 0);
+      }
+    }
+  }
+}
+
+/* The blobs that turn a scanned adult face into a drawn one, in units
+   of the distance between the eyes. Measured against the base head:
+   eyes 0.571 apart, chin to crown 2.050, eyes half way down it.
+
+   A modern animated heroine is about six heads tall rather than eight;
+   her eyes sit BELOW the middle of her head because the cranium above
+   them is enormous; her nose is a short upturned button with almost no
+   bridge; her jaw and chin are small and round; her cheeks are full and
+   carried high. Each of those is one blob. */
+export function toonBlobs(eyeL, eyeR, chinY, opt){
+  const o = opt || {};
+  const g = Math.abs(eyeL[0] - eyeR[0]) || 1;
+  const eyeY = (eyeL[1] + eyeR[1]) * .5, eyeZ = (eyeL[2] + eyeR[2]) * .5;
+  const A = o.amount == null ? 1 : o.amount;      // 0 = off, 1 = full
+  const mix = (a, b2) => 1 + (b2 - 1) * A;
+  const face = eyeZ + g * .62;                    // roughly the facial plane
+  return [
+    // the cranium: wider and deeper more than taller, and only above
+    // the brow, so the eye line ends up low on a round skull. Pushing
+    // it up instead of out gave a lightbulb.
+    { c:[0, eyeY + g * .12, eyeZ - g * .25], r:[g*2.9, g*3.2, g*2.9],
+      gate:[eyeY + g * .02, eyeY + g * 1.05],
+      s:[mix(1,1.21), mix(1,1.10), mix(1,1.26)] },
+    // the jaw and chin: much shorter and narrower. A drawn face is
+    // almost all cranium and eyes; what is left under them is small.
+    { c:[0, eyeY - g * .55, eyeZ + g * .10], r:[g*2.6, g*3.0, g*2.6],
+      gate:[eyeY - g * .14, eyeY - g * 1.25],
+      /* Narrowing the jaw was overdone to begin with and gave an elf.
+         A drawn face is ROUND: wide at the cheekbones, a soft curve
+         down to a small chin, and short. The shortening is what does
+         the work; the narrowing only has to stop the jaw being square. */
+      s:[mix(1,0.92), mix(1,0.76), mix(1,0.91)] },
+    // the eyes, each about its own ball. NOT pushed forward: scaling
+    // one up in z as well turned the eyeball into a sphere stuck on
+    // the front of the face with no lid over it.
+    /* A drawn face has no brow ridge. The forehead curves straight
+       into the socket, which is why the eyes sit ON the face instead of
+       in two caves -- and the caves were most of what still read as a
+       scanned adult however big the eyes got. */
+    { c:[0, eyeY + g * .52, eyeZ + g * .62], r:[g*2.2, g*0.82, g*1.30],
+      s:[mix(1,1.00), mix(1,1.00), mix(1,0.84)] },
+    { c:eyeL, r:[g*1.34, g*1.18, g*1.30], t:[0, 0, g * .09 * A],
+      s:[mix(1,1.56), mix(1,1.54), mix(1,0.98)] },
+    { c:eyeR, r:[g*1.34, g*1.18, g*1.30], t:[0, 0, g * .09 * A],
+      s:[mix(1,1.56), mix(1,1.54), mix(1,0.98)] },
+    // the nose, scaled about its ROOT so the tip comes up and back --
+    // which is what makes it a button rather than a small long nose
+    { c:[0, eyeY - g * .08, eyeZ + g * .34], r:[g*0.95, g*1.25, g*1.15],
+      s:[mix(1,0.70), mix(1,0.56), mix(1,0.64)] },
+    // and a tip: a drawn nose is nothing but a small ball with two
+    // dots under it, and shrinking the whole nose evenly took the ball
+    // away with everything else and left a smudge.
+    { c:[0, eyeY - g * .82, eyeZ + g * .74], r:[g*0.42, g*0.38, g*0.46],
+      s:[mix(1,1.26), mix(1,1.22), mix(1,1.22)] },
+    // cheeks, forward and up
+    { c:[ g*0.80, eyeY - g*0.62, face - g*0.14], r:[g*1.15, g*1.20, g*1.10],
+      s:[mix(1,1.14), mix(1,1.05), mix(1,1.16)] },
+    { c:[-g*0.80, eyeY - g*0.62, face - g*0.14], r:[g*1.15, g*1.20, g*1.10],
+      s:[mix(1,1.14), mix(1,1.05), mix(1,1.16)] },
+    // the mouth: smaller, and lifted toward the nose. On a face whose
+    // jaw has just been shortened, a mouth left where it was sits far
+    // too low -- the gap under it is most of what still read as adult.
+    { c:[0, eyeY - g * 1.02, eyeZ + g * .52], r:[g*0.92, g*0.78, g*0.95],
+      t:[0, g * 0.07 * A, 0],
+      s:[mix(1,0.80), mix(1,0.82), mix(1,0.96)] },
+    // the muzzle. A human jaw carries the mouth forward on a mass of
+    // bone that a drawn face does not have: under the nose it goes
+    // almost straight down to the chin. Flattening it is what stops
+    // the lower face reading as a snout.
+    { c:[0, eyeY - g * 1.18, eyeZ + g * .42], r:[g*1.45, g*1.15, g*1.25],
+      s:[mix(1,1.00), mix(1,1.00), mix(1,0.86)] },
+    // and the chin itself: small and round, lifted toward the mouth
+    { c:[0, eyeY - g * 1.62, eyeZ + g * .46], r:[g*1.05, g*0.95, g*1.05],
+      t:[0, g * 0.10 * A, 0],
+      s:[mix(1,0.86), mix(1,0.80), mix(1,0.90)] },
+  ];
+}
+
 export function normals(v, index, out){
   const N = out || new Float32Array(v.length);
   N.fill(0);
