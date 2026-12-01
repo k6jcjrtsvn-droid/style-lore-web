@@ -1468,6 +1468,51 @@ if(!window.React || !window.ReactDOM) return;
 const e = React.createElement;
 const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
+/* A stored profile is not guaranteed to have a name.
+
+   Two calls on the home screen read profile.name.split(" ")[0] directly.
+   A profile saved without a name -- and the error reporter has seen real
+   people with one -- threw on every render of the first screen, which in
+   a tree with no error boundary is a BLANK PAGE, permanently, on every
+   visit, until that person clears their site data. It is the quietest
+   possible failure: nothing is logged where the person can see it and
+   nothing ever recovers on its own.
+
+   Fingerprint 3e5504360908. */
+function firstName(profile){
+  const n = profile && profile.name;
+  return (typeof n === "string" ? n : "").trim().split(/\s+/)[0] || "";
+}
+
+/* And the other half of it: a render that throws should cost the person
+   the screen it threw on, not the whole app. Twenty-six deploy-days of
+   watchdog runs have asked for this, and the reason is the bug above --
+   a two-line mistake took the entire product away from whoever hit it,
+   because React unmounts the tree when nothing catches. */
+class ErrorBoundary extends React.Component {
+  constructor(props){ super(props); this.state = { err: null }; }
+  static getDerivedStateFromError(err){ return { err: err }; }
+  componentDidCatch(err, info){
+    try{
+      track("render_crash", {
+        message: String(err && err.message || err).slice(0, 180),
+        where: String(this.props.where || "app"),
+        stack: String((info && info.componentStack) || "").slice(0, 400),
+      });
+    }catch(e){}
+  }
+  render(){
+    if(!this.state.err) return this.props.children;
+    return e("div", { className:"card", style:{ margin:"18px 16px", textAlign:"center" } },
+      e("h2", { className:"display", style:{ fontSize:19, margin:"0 0 6px" } },
+        "This screen hit a snag"),
+      e("p", { className:"footnote", style:{ margin:"0 0 14px" } },
+        "Nothing you have saved is affected. Reloading usually clears it."),
+      e("button", { type:"button", className:"btn btn-accent",
+                    onClick:() => { try{ location.reload(); }catch(e){} } }, "Reload"));
+  }
+}
+
 /* =====================================================================
    BACK BUTTON — makes the phone/tablet's hardware or browser back button
    close whatever's on top (a sheet, the story viewer, a profile, a DM
@@ -9360,7 +9405,7 @@ function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, clos
 
   return e("div", null,
     homeType ? e("div", { className:"result-hero", style:{ "--hero": homeType.color } },
-      e("div", { className:"eyebrow" }, profile ? (profile.name.split(" ")[0] + ", you're a") : "You're a"),
+      e("div", { className:"eyebrow" }, firstName(profile) ? (firstName(profile) + ", you're a") : "You're a"),
       e("h1", null, homeType.name),
       e("p", null, homeType.tag),
       (homeWords.length || homeSeason) ? e("div", { className:"result-words" },
@@ -9374,7 +9419,7 @@ function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, clos
       )
     ) : e(React.Fragment, null,
       e("div", { className:"eyebrow" }, profile ? "Welcome back" : "Welcome"),
-      e("h1", { className:"screen-title" }, profile ? (profile.name.split(" ")[0] + "’s Style-LORE") : "Your Style-LORE"),
+      e("h1", { className:"screen-title" }, firstName(profile) ? (firstName(profile) + "\u2019s Style-LORE") : "Your Style-LORE"),
       e("p", { className:"screen-lede", style:{ marginBottom:22 } },
         "Start with the quiz. Everything else here — your colors, your closet, Style-ME — is built on what it finds.")
     ),
@@ -15621,7 +15666,12 @@ function App(){
         e("button", { className:"btn-text", style:{ padding:0, fontSize:12.5, marginTop:8 }, onClick:signOut }, "Log in again")
       )
     ) : null,
-    e("main", { className:"app-main" }, body),
+    /* The screen is what gets caught, not the chrome. A crash inside a
+       screen leaves the header and the nav bar standing, so the person
+       can walk out of it instead of being handed a blank page; keyed on
+       the screen so that navigating away clears the error. */
+    e("main", { className:"app-main" },
+      e(ErrorBoundary, { key: screen, where: screen }, body)),
     e(BottomNav, { screen, onNavigate:goTo }),
     paywallReason ? e(PaywallSheet, {
       reason: paywallReason, profile, webCheckout, trialEligible, onSignIn: leaveGuestForGate,

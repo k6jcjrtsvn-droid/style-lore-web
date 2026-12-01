@@ -7,11 +7,12 @@
 import * as THREE from '../three.module.js';
 import { loadBase, applyMix, groupCentre, styliseHead, shapeFor, sliderMix, MACRO_NEUTRAL }
   from './avatar.js';
-import { makeBody, armsDown, bodyNormals, refine, obscurance,
+import { makeBody, armsDown, armWeights, bodyNormals, refine, obscurance,
          buildOcclusionGrid, sampleOcclusion } from './body.js';
 import { top as mkTop, bottoms as mkBottom, skirt as mkSkirt, shoes as mkShoes }
   from './wardrobe.js';
 import { scalp, buildHair, buildBrows, buildLashes, capFront } from './hairgen.js';
+import { makeDeform, Idle, EXPR } from './anim.js';
 import { studioEnv } from './env.js';
 
 /* The app's catalogue is not the pipeline's catalogue -- the drawn
@@ -40,7 +41,7 @@ const GARMC = { c1:0x2A2622, c2:0x4A4F5C, c3:0x3E5C76, c4:0x6E8CA0, c5:0x7D9D7A,
    ring, iris fibres and pupil -- plus a thin clear shell in front to
    catch the highlight. A catchlight is most of what makes a face look
    alive, and a face with none looks dead at any resolution. */
-function eyeTex(THREE, hex){
+function eyeTex(THREE, hex, film){
   const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
   const g = c.getContext('2d');
   const col = new THREE.Color(hex);
@@ -51,13 +52,19 @@ function eyeTex(THREE, hex){
   /* The sclera is not white. It is a warm grey that goes pink into the
      corners, and it has vessels in it. A pure white eyeball is the
      single loudest tell in a rendered face -- it reads as a bead. */
-  g.fillStyle = '#ded6cd'; g.fillRect(0, 0, N, N);
+  /* A drawn eye has a brighter, cleaner sclera and a much bigger iris
+     than a real one. The iris is the single strongest lever there is on
+     how appealing a face reads -- it is why every animated character
+     from Snow White onward has eyes that would be a medical condition.
+     The vessels stay, fainter: they are what stops it reading as a
+     plastic bead. */
+  g.fillStyle = film ? '#f2ede6' : '#ded6cd'; g.fillRect(0, 0, N, N);
   const warm = g.createLinearGradient(0, 0, N, 0);
   warm.addColorStop(0,  'rgba(188,126,116,.62)');
   warm.addColorStop(.5, 'rgba(255,255,255,0)');
   warm.addColorStop(1,  'rgba(188,126,116,.62)');
   g.fillStyle = warm; g.fillRect(0, 0, N, N);
-  const cx = N/2, cy = N/2, IR = N*0.175;
+  const cx = N/2, cy = N/2, IR = N * (film ? 0.238 : 0.175);
   let seed = 0x9e3779b9;
   const rnd = () => {
     seed = (Math.imul(seed ^ (seed >>> 15), 2246822507) ^ 0x165667b1) >>> 0;
@@ -68,7 +75,7 @@ function eyeTex(THREE, hex){
     const side = i % 2 ? 1 : -1;
     let a2 = cx + side * (IR * (1.5 + rnd() * 2.4));
     let b2 = cy + (rnd() - .5) * N * .22;
-    g.strokeStyle = 'rgba(176,70,62,' + (.10 + rnd() * .20).toFixed(3) + ')';
+    g.strokeStyle = 'rgba(176,70,62,' + ((film ? .05 : .10) + rnd() * (film ? .09 : .20)).toFixed(3) + ')';
     g.lineWidth = .6 + rnd() * 1.1;
     g.beginPath(); g.moveTo(a2, b2);
     let ang = side > 0 ? Math.PI : 0;
@@ -307,8 +314,43 @@ const SKIN_PROFILE = [
 const MM_PER_UNIT = 106;          // the figure is ~16 units for ~1.7 m
 const MAX_CURV = 0.25;            // 1/mm, i.e. a radius of 4 mm
 
-export function skinLUT(THREE){
+/* A terraced version of the same table.
+
+   The physically scattered diffuse is a smooth curve from dark to light
+   with a red terminator. An animated film does not use that curve -- it
+   uses two or three terraces with a defined edge between them, a
+   shadow that is lifted well off black, and the hue kept. So the
+   stylised ramp is not a different model: it is this model's own answer
+   put through a step function, which keeps the red in the terminator
+   where it belongs and only changes how fast the value gets there. The
+   alternative -- a hand-authored two-tone ramp -- throws away the one
+   thing that makes rendered skin look like skin. */
+function terrace(x){
+  const sm = (a, b, t) => { t = Math.max(0, Math.min(1, (t - a) / (b - a)));
+                            return t * t * (3 - 2 * t); };
+  return 0.105 + 0.495 * sm(0.22, 0.40, x) + 0.400 * sm(0.58, 0.86, x);
+}
+
+/* Terracing the VALUE while keeping the profile's hue is right at the
+   terminator and wrong everywhere darker. The scattering profile's red
+   does not merely dominate in shadow, it dominates by a factor of five
+   -- which is invisible while the whole value is near zero, and turns
+   the face salmon the moment the shadow is lifted to something a
+   cartoon can use. So the hue is kept where there is light to carry it
+   and let go where there is not, and it is never allowed to run away
+   from neutral by more than a little. */
+function filmTint(v, lum, out){
+  const t = terrace(lum);
+  const keep = Math.max(0, Math.min(1, (lum - 0.015) / 0.17));
+  for(let k = 0; k < 3; k++){
+    const chroma = lum > 1e-4 ? Math.min(1.55, v[k] / lum) : 1;
+    out[k] = t * (1 + (chroma - 1) * keep * 0.95);
+  }
+}
+
+export function skinLUT(THREE, style){
   const W = 128, H = 64;
+  const film = style === 'film';
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   const img = g.createImageData(W, H);
@@ -334,8 +376,11 @@ export function skinLUT(THREE){
         for(let k = 0; k < 3; k++){ wAcc[k] += w[k]; lightAcc[k] += diffuse * w[k]; }
       }
       const o = (y*W + x) * 4;
+      const v3 = [0, 0, 0];
+      for(let k = 0; k < 3; k++) v3[k] = wAcc[k] > 0 ? lightAcc[k]/wAcc[k] : 0;
+      if(film) filmTint(v3, .30*v3[0] + .59*v3[1] + .11*v3[2], v3);
       for(let k = 0; k < 3; k++)
-        img.data[o+k] = Math.round(255 * Math.min(1, wAcc[k] > 0 ? lightAcc[k]/wAcc[k] : 0));
+        img.data[o+k] = Math.round(255 * Math.min(1, v3[k]));
       img.data[o+3] = 255;
     }
   }
@@ -421,12 +466,12 @@ export function withTransmit(THREE, m, tint, power, strength){
 /* The eye, built once and shared by the view and by anything that
    needs to render the same eye -- a harness included, so what gets
    looked at is what ships. */
-export function makeEye(THREE){
-  const EYE = { tex: null, hex: null };
+export function makeEye(THREE, film){
+  const EYE = { tex: null, hex: null, film: null };
   return function eyeball(centre, radius, hex){
-    if(EYE.hex !== hex){
+    if(EYE.hex !== hex || EYE.film !== film){
       if(EYE.tex) EYE.tex.dispose();
-      EYE.tex = eyeTex(THREE, hex); EYE.hex = hex;
+      EYE.tex = eyeTex(THREE, hex, film); EYE.hex = hex; EYE.film = film;
     }
     const grp = new THREE.Group();
     const R = radius * 0.96;
@@ -475,18 +520,26 @@ export async function mount(canvas, opts){
   // Render above the display resolution and let the browser downscale.
   // Alpha-tested hair cards alias badly at 1:1 and a figure seen close up
   // is mostly edges; this is the cheapest sharpness there is.
+  /* 'film' is the default: an animated-feature look -- a terraced skin
+     ramp, a brighter and warmer key, a big fill so nothing goes to
+     black, larger irises. 'real' is the photographic one everything was
+     built against, kept because every change below is a lighting and
+     shading choice and none of them threw any geometry away. */
+  const LOOK = o.look === 'real' ? 'real' : 'film';
+  const FILM = LOOK === 'film';
   const SS = o.supersample == null ? 1.9 : o.supersample;
   r.setPixelRatio(Math.min((window.devicePixelRatio || 1) * SS, 3.2));
   r.setSize(W, H, false);
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = .66;
+  r.toneMappingExposure = FILM ? .76 : .66;
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(o.background == null ? 0x191c22 : o.background);
-  scene.environment = studioEnv(THREE, r);
+  scene.background = new THREE.Color(
+    o.background != null ? o.background : (FILM ? 0x232a3d : 0x191c22));
+  scene.environment = studioEnv(THREE, r, { look: LOOK });
   const cam = new THREE.PerspectiveCamera(22, W/H, .1, 400);
 
   const tl = new THREE.TextureLoader();
@@ -524,7 +577,7 @@ export async function mount(canvas, opts){
   ]);
   const SK = { mask, warm, normal, rough };
   const PORE = detailNormal(THREE, 'skin', 5);
-  const SSS  = skinLUT(THREE);
+  const SSS  = skinLUT(THREE, LOOK);
   const FABRIC = detailNormal(THREE, 'cloth', 9);
   FABRIC.repeat.set(115, 115);
 
@@ -535,9 +588,29 @@ export async function mount(canvas, opts){
      close on a face: a few degrees of tilt and the head leaves the
      frame entirely. */
   let pivot = null, frameMode = 'full', bbMinY = 0, bbCx = 0, bbCz = 0;
+  /* Everything that moves between rebuilds.
+
+     Only the EYES ride on the head as rigid objects. Hair, brows and
+     lashes go through the same weighted vertex deformation as the skin,
+     which was not the first design: they were rigid on a head group
+     too, and a head turning forty degrees swung a whole length of hair
+     through a forty-degree arc about the neck, because every strand
+     from the crown to the small of the back got the same rotation. Hair
+     does not do that. Weighting it by height the way the neck is
+     weighted leaves the ends roughly where they were and turns the top
+     with the skull, which is what hair looks like. The eyes are the
+     exception because they sit well above the ramp, where the weight is
+     one anyway, and because they have to turn a second time on top of
+     it to look at something. */
+  let headGroup = null, eyeGroup = null, browMesh = null, lashMeshes = [];
+  let lastExpr = null;
+  let headY0 = 0, browY0 = 0, lashY0 = [], faceScale = 1, pivotY0 = 0, headCW = 0;
+  const DEF = makeDeform(THREE);
+  const drv = Idle();
+  let living = o.animate !== false, raf2 = 0, lastT = 0;
   let refSpan = 0;
   let only = null;   // isolation: draw one part on its own
-  const eyeball = makeEye(THREE);
+  const eyeball = makeEye(THREE, FILM);
 
   const geom = d => {
     const g = new THREE.BufferGeometry();
@@ -553,6 +626,12 @@ export async function mount(canvas, opts){
       for(let i = 0; i < d.uv.length; i += 2){ uv[i] = d.uv[i]; uv[i+1] = 1 - d.uv[i+1]; }
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     }
+    if(d.__arm) g.setAttribute('aArm', new THREE.Float32BufferAttribute(d.__arm, 1));
+    if(d.__expr){
+      g.setAttribute('aBlink', new THREE.Float32BufferAttribute(d.__expr.blink, 3));
+      g.setAttribute('aSmile', new THREE.Float32BufferAttribute(d.__expr.smile, 3));
+      g.setAttribute('aWide',  new THREE.Float32BufferAttribute(d.__expr.wide,  3));
+    }
     g.setIndex(Array.from(d.index));
     // Anisotropy needs a tangent frame. Without the attribute three.js
     // derives one from the UV derivatives per triangle, which is
@@ -564,17 +643,30 @@ export async function mount(canvas, opts){
   };
   const skinMat = (skinKey, browHex) => {
     const m = new THREE.MeshPhysicalMaterial({
-      color:new THREE.Color().setRGB(...(SKIN[skinKey] || SKIN.s4)),
+      /* A drawn face is a more saturated face. Photographic skin is
+         surprisingly grey and the eye forgives it because everything
+         else in the frame is too; lift the whole figure's light and the
+         same colour reads as putty. */
+      color:(() => { const c = new THREE.Color().setRGB(...(SKIN[skinKey] || SKIN.s4));
+                     if(FILM){ const h = {}; c.getHSL(h);
+                               c.setHSL(h.h, Math.min(1, h.s * 1.34), h.l * 1.03); }
+                     return c; })(),
       vertexColors:true,
       roughness:1, metalness:0, roughnessMap:SK.rough, normalMap:SK.normal,
-      normalScale:new THREE.Vector2(.34,.34), clearcoat:.18, clearcoatRoughness:.52,
-      sheen:.5, sheenRoughness:.9, sheenColor:new THREE.Color(0xff9a80),
-      envMapIntensity:.78, side:THREE.DoubleSide });
+      /* Every pore, wrinkle and bit of skin texture is still there --
+         it is turned down, not thrown away, because turning it back up
+         is what the photographic look is. A drawn face is smooth; what
+         it keeps is the SHAPE, which is the normal map's job at a tenth
+         of this strength, not the pores. */
+      normalScale:new THREE.Vector2(FILM ? .13 : .34, FILM ? .13 : .34),
+      clearcoat:FILM ? .07 : .18, clearcoatRoughness:FILM ? .62 : .52,
+      sheen:FILM ? .22 : .5, sheenRoughness:.9, sheenColor:new THREE.Color(0xff9a80),
+      envMapIntensity:FILM ? .52 : .78, side:THREE.DoubleSide });
     m.onBeforeCompile = sh => {
       sh.uniforms.skinMask = { value: SK.mask };
       sh.uniforms.skinWarm = { value: SK.warm };
       sh.uniforms.browColor = { value: new THREE.Color(browHex) };
-      sh.uniforms.lipColor  = { value: new THREE.Color(0xa8554f) };
+      sh.uniforms.lipColor  = { value: new THREE.Color(FILM ? 0xc2635c : 0xa8554f) };
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\n' +
           'uniform sampler2D skinMask; uniform sampler2D skinWarm;\n' +
@@ -591,7 +683,7 @@ export async function mount(canvas, opts){
           '  b = mix(b, vec3(0.10,0.07,0.07), mk.g * 0.70);\n' +
           '  diffuseColor.rgb = b; }');
     };
-    return withSkinScatter(THREE, withDetail(THREE, m, PORE, 34, .95), SSS);
+    return withSkinScatter(THREE, withDetail(THREE, m, PORE, 34, FILM ? .22 : .95), SSS);
   };
   const cardMat = hex => withTransmit(THREE, new THREE.MeshPhysicalMaterial({
     color:hex, map:STRAND, alphaTest:.40, transparent:false, vertexColors:true,
@@ -600,15 +692,14 @@ export async function mount(canvas, opts){
        Left at the default specular strength the anisotropic lobe under a
        strong rim light turns the crown white, and a white crown on brown
        hair reads as a bald patch. */
-    /* alphaToCoverage was tried here and left off, deliberately. Under
-       the software rasteriser it is plainly softer; but this project
-       has already watched it shred the hair into a checkerboard on a
-       real GPU at pixelRatio 2, and a software renderer is not evidence
-       about a phone. The edges get their anti-aliasing from the
-       supersample instead -- the view renders at roughly twice the
-       display resolution and lets the browser downscale, which is real
-       supersampling and does antialias an alpha-tested edge. */
-    alphaToCoverage:false,
+    /* alphaTest alone gives every strand a hard binary edge, and at a
+       head-and-shoulders framing a head of hair is almost entirely
+       edges: the result is a black comb rather than hair. Handing the
+       alpha to the multisample buffer instead lets each strand cover a
+       fraction of a pixel, which is what a strand actually does. It
+       costs nothing -- the samples are already there, the renderer is
+       built with antialias on. */
+    alphaToCoverage:true,
     sheen:0, specularIntensity:.30, envMapIntensity:.10, side:THREE.DoubleSide }),
     0xffb070, 2.8, 2.00);
   /* The brow strands. Dark, slightly cooler than the hair, barely
@@ -645,8 +736,10 @@ export async function mount(canvas, opts){
     color:hex, vertexColors:true,
     roughness:rough == null ? .86 : rough, metalness:0,
     roughnessMap:SK.rough, normalMap:FABRIC,
-    normalScale:new THREE.Vector2(.20,.20), sheen:.7, sheenRoughness:.75,
-    sheenColor:new THREE.Color(0xffffff), envMapIntensity:.85, side:THREE.DoubleSide });
+    normalScale:new THREE.Vector2(FILM ? .09 : .20, FILM ? .09 : .20),
+    sheen:FILM ? .45 : .7, sheenRoughness:.75,
+    sheenColor:new THREE.Color(0xffffff), envMapIntensity:FILM ? .62 : .85,
+    side:THREE.DoubleSide });
   const leather = hex => new THREE.MeshPhysicalMaterial({
     color:hex == null ? 0x16161a : hex, vertexColors:true,
     roughness:.34, metalness:0, clearcoat:.85,
@@ -659,9 +752,16 @@ export async function mount(canvas, opts){
        are applied on top of it, which is the order the editor presents
        them in -- "these start from your result, move anything you like". */
     const vec = (B.head.kibbe.types || {})[kibbeTypeId] || { classic:1 };
+    /* The one proportion the film look changes. Every animated face
+       since Snow White has eyes that would be a medical condition, and
+       it is the single strongest lever on whether a face reads as drawn
+       or as scanned. It is an OFFSET, not an override: the eye-size
+       slider still moves from here, it just starts further along. */
     const mix = MACRO_NEUTRAL
       .concat(shapeFor(B, vec))
-      .concat(sliderMix(B, fig.body, fig.face));
+      .concat(sliderMix(B, fig.body, fig.face))
+      .concat(FILM ? [['eyes/l-eye-scale-incr', .34], ['eyes/r-eye-scale-incr', .34],
+                      ['eyes/l-eye-height2-incr', .20], ['eyes/r-eye-height2-incr', .20]] : []);
     const { body, helper } = applyMix(B, mix);
     const eL = groupCentre(B, helper, 'helper-l-eye');
     const eR = groupCentre(B, helper, 'helper-r-eye');
@@ -675,7 +775,8 @@ export async function mount(canvas, opts){
     const eLs = groupCentre(B, helper, 'helper-l-eye');
     const eRs = groupCentre(B, helper, 'helper-r-eye');
     const gapS = Math.abs(eLs[0] - eRs[0]) || 1;
-    const headCut = (eLs[1] + eRs[1]) * .5 - 1.55 * gapS;
+    const eyeY2 = (eLs[1] + eRs[1]) * .5;
+    const headCut = eyeY2 - 1.55 * gapS;
 
     const Bd = makeBody(B, body);
     armsDown(Bd, 34);
@@ -683,14 +784,95 @@ export async function mount(canvas, opts){
     Bd2.adj = Bd.adj;        // the adjacency is the same mesh; build it once
     const nrm = bodyNormals(Bd2, B.index);
 
+    /* The arm weight, as a field that can be sampled anywhere.
+
+       Every part that an arm should carry -- the skin, the sleeve, the
+       trouser leg a hand swings past -- has its own vertices, and only
+       the skin's first few thousand line up with the base mesh. So the
+       relaxed weight is computed once on the body and then handed to
+       each part by nearest body vertex. A garment is an offset of the
+       body by a centimetre or two, so its nearest body vertex is the
+       one it was cut from. */
+    const armField = (() => {
+      const AW = armWeights(Bd2);
+      const n0 = Bd2.n, v0 = body;
+      const sgn = new Float32Array(n0);
+      for(let i = 0; i < n0; i++){
+        const a = AW['1'].w[i], b2 = AW['-1'].w[i];
+        sgn[i] = a > b2 ? a : -b2;
+      }
+      // a uniform grid, so 'nearest' is a look at twenty-seven cells
+      let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for(let i = 0; i < n0; i++) for(let k = 0; k < 3; k++){
+        const q = v0[i*3+k]; if(q < lo[k]) lo[k] = q; if(q > hi[k]) hi[k] = q;
+      }
+      const CELL = Math.max(1e-3, (hi[1] - lo[1]) / 48);
+      const dim = [0,0,0].map((_, k) => Math.max(1, Math.ceil((hi[k] - lo[k]) / CELL) + 1));
+      const cellOf = (x, y, z) => {
+        const a = Math.min(dim[0]-1, Math.max(0, (x - lo[0]) / CELL | 0));
+        const b2 = Math.min(dim[1]-1, Math.max(0, (y - lo[1]) / CELL | 0));
+        const c2 = Math.min(dim[2]-1, Math.max(0, (z - lo[2]) / CELL | 0));
+        return (a * dim[1] + b2) * dim[2] + c2;
+      };
+      const bucket = new Map();
+      for(let i = 0; i < n0; i++){
+        const k = cellOf(v0[i*3], v0[i*3+1], v0[i*3+2]);
+        let L = bucket.get(k); if(!L) bucket.set(k, L = []);
+        L.push(i);
+      }
+      /* The nearest body vertex is not good enough. Across an armhole
+         two neighbouring points on a sleeve can have nearest neighbours
+         on either side of the seam, and the weight jumps from nearly one
+         to nearly zero between them -- which tore a wedge out of the
+         shoulder of the shirt the moment the arm went up. An
+         inverse-square average over everything within a cell or two is
+         continuous by construction, and the body's own field is already
+         smooth, so averaging it costs nothing in sharpness. */
+      const R2 = (CELL * 1.9) * (CELL * 1.9);
+      return function at(x, y, z){
+        const ax = Math.min(dim[0]-1, Math.max(0, (x - lo[0]) / CELL | 0));
+        const ay = Math.min(dim[1]-1, Math.max(0, (y - lo[1]) / CELL | 0));
+        const az = Math.min(dim[2]-1, Math.max(0, (z - lo[2]) / CELL | 0));
+        let acc = 0, wsum = 0, best = -1, bd = Infinity;
+        for(let i2 = -2; i2 <= 2; i2++) for(let j2 = -2; j2 <= 2; j2++) for(let k2 = -2; k2 <= 2; k2++){
+          const x2 = ax+i2, y2 = ay+j2, z2 = az+k2;
+          if(x2 < 0 || y2 < 0 || z2 < 0 || x2 >= dim[0] || y2 >= dim[1] || z2 >= dim[2]) continue;
+          const L = bucket.get((x2*dim[1] + y2)*dim[2] + z2);
+          if(!L) continue;
+          for(const i3 of L){
+            const dx = v0[i3*3]-x, dy = v0[i3*3+1]-y, dz = v0[i3*3+2]-z;
+            const d2 = dx*dx + dy*dy + dz*dz;
+            if(d2 < bd){ bd = d2; best = i3; }
+            if(d2 > R2) continue;
+            const w2 = 1 / (d2 + 1e-4);
+            acc += sgn[i3] * w2; wsum += w2;
+          }
+        }
+        if(wsum > 0) return acc / wsum;
+        return best < 0 ? 0 : sgn[best];
+      };
+    })();
+    const armAttr = d => {
+      const n2 = d.position.length / 3, a = new Float32Array(n2);
+      for(let i = 0; i < n2; i++){
+        const w = armField(d.position[i*3], d.position[i*3+1], d.position[i*3+2]);
+        a[i] = Math.abs(w) < .004 ? 0 : w;
+      }
+      return a;
+    };
+
     if(group){ if(group.parent) group.parent.remove(group); disposeTree(group); }
     group = new THREE.Group();
+    headGroup = new THREE.Group(); group.add(headGroup);
+    eyeGroup = new THREE.Group(); headGroup.add(eyeGroup);   // eyes only
+    lashMeshes = []; browMesh = null;
     const hairHex = HAIRC[fig.hairColor] || HAIRC.h2;
 
     /* Every part is built first and drawn afterwards, because the
        occlusion has to see all of them at once: the shadow a sleeve
        throws on the arm inside it cannot be worked out from the sleeve
        alone or from the arm alone. */
+    const fast2 = !!(opt2 && opt2.fast);
     const parts = [];
     const crease = (d, st, fl) => {
       if(!d) return d;
@@ -699,17 +881,53 @@ export async function mount(canvas, opts){
       d.__crease = ao;
       return d;
     };
-    const add = (d, mat, tag, shaded, soft) => {
+    const add = (d, mat, tag, shaded, soft, onHead) => {
       if(!d) return; if(only && tag !== only) return;
-      parts.push({ d, mat, shaded: shaded !== false, soft: !!soft });
+      // the garments an arm has to take with it
+      if(tag === 'top' || tag === 'bottom' || tag === 'shoes') d.__arm = armAttr(d);
+      parts.push({ d, mat, tag, shaded: shaded !== false, soft: !!soft,
+                   onHead: !!onHead });
     };
 
     if(!only || only === 'body'){
       // One level of subdivision, head only -- see refine() for why the
       // new vertices do not go at the midpoints of the edges.
-      const R = refine(body, B.index, nrm, B.uv, i => body[i*3+1] > headCut);
+      // The SAME predicate object goes to every refine below, so that
+      // every one of them produces the same vertices in the same order
+      // and the expression arrays line up with the face they belong to.
+      const inHead = i => body[i*3+1] > headCut;
+      const R = refine(body, B.index, nrm, B.uv, inHead);
       crease(R, .85, .42);
-      parts.push({ d: R, mat: skinMat(fig.skin, hairHex), shaded: true });
+      /* A blink, a smile and a wide-eyed look, baked as offsets.
+         applyMix gives the target's effect on the REST mesh, so the
+         difference from rest is the offset itself -- which can then be
+         added to whatever shape the sliders have made, because a morph
+         target is a displacement and displacements add. The 1.12 is the
+         head stylisation: it scales the head about the eyes, and a
+         uniform scale scales a displacement by the same number. */
+      if(!fast2){
+        const exprOf = list => {
+          const e = applyMix(B, list).body;
+          const w = new Float32Array(body.length);
+          for(let i = 0; i < w.length; i++) w[i] = body[i] + (e[i] - B.rest[i]) * 1.12;
+          return refine(w, B.index, nrm, B.uv, inHead).position;
+        };
+        const base = R.position;
+        const sub = q => { const d = new Float32Array(base.length);
+                           for(let i = 0; i < d.length; i++) d[i] = q[i] - base[i];
+                           return d; };
+        R.__expr = { blink: sub(exprOf(EXPR.blink)),
+                     smile: sub(exprOf(EXPR.smile)),
+                     wide:  sub(exprOf(EXPR.wide)) };
+        lastExpr = R.__expr;
+      } else if(lastExpr && lastExpr.blink.length === R.position.length){
+        // mid-drag: the face has moved a little, but a blink that is one
+        // slider-step stale is not a thing anyone can see, and three more
+        // subdivisions per frame is.
+        R.__expr = lastExpr;
+      }
+      R.__arm = armAttr(R);
+      parts.push({ d: R, mat: skinMat(fig.skin, hairHex), shaded: true, tag: 'body' });
     }
     const wear = fig.wear || {};
     const col = slot => GARMC[(wear[slot] || {}).color] == null ? 0x8a8f98 : GARMC[wear[slot].color];
@@ -730,7 +948,7 @@ export async function mount(canvas, opts){
     // slider reaches them here instead.
     const browW = .55 + 1.05 * (fig.face && fig.face.browThick != null
                                 ? Math.max(0, Math.min(1, +fig.face.browThick)) : .5);
-    add(buildBrows(body, nrm, eLs, eRs, 11, { weight: browW }), browMat(hairHex), 'brows', false);
+    add(buildBrows(body, nrm, eLs, eRs, 11, { weight: browW }), browMat(hairHex), 'brows', false, false, true);
 
     // the eyes, from the morphed helper spheres
     for(const g of ['helper-l-eye', 'helper-r-eye']){
@@ -740,7 +958,16 @@ export async function mount(canvas, opts){
       let rad = 0;
       for(const i of ids)
         rad = Math.max(rad, Math.hypot(helper[i*3]-c[0], helper[i*3+1]-c[1], helper[i*3+2]-c[2]));
-      group.add(eyeball(c, rad, 0x5d7f52));
+      /* Each eye turns about its own centre, so the group holding them
+         is placed at the eye and the ball is drawn at the origin.
+         Rotating a ball that sits off to the side of its parent's origin
+         swings it out of the socket instead of turning it. */
+      const eb = eyeball(c, rad, 0x5d7f52);
+      eb.position.set(0, 0, 0);
+      const socket = new THREE.Group();
+      socket.position.set(c[0], c[1], c[2]);
+      socket.add(eb);
+      eyeGroup.add(socket);
       /* Lashes, rooted on the mesh's own lid rims. The side is whichever
          eye this is; the two strips are the lower and the upper lid. */
       const sd = g === 'helper-l-eye' ? 'l' : 'r';
@@ -750,7 +977,7 @@ export async function mount(canvas, opts){
         { ids: B.helpers['helper-' + sd + '-eyelashes-1'], upper:false,
           count:62, len:.15, wid:.020, up:.70, fwd:.70, sweep:.35, curl:.10 },
       ], c, rad, 17, c[0]);
-      add(lash, lashMat(), 'lashes', false);
+      add(lash, lashMat(), 'lashes', false, false, true);
     }
 
     const hs = HAIR[fig.hair];
@@ -769,9 +996,9 @@ export async function mount(canvas, opts){
       const und = scalp(body, B.index, nrm, mid, { front:capFront(fig.hair, .76), thick:.030 });
       if(und){
         add({ position:und.pos, normal:und.nrm, index:und.tris, n:und.pos.length/3 },
-            capMat(hairHex), null, false);
+            capMat(hairHex), 'cap', false, false, true);
       }
-      if(cap) add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7), cardMat(hairHex), null, false, true);
+      if(cap) add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7), cardMat(hairHex), 'hair', false, true, true);
     }
 
     /* Now that every part exists, the contact shadows. Everything is an
@@ -787,7 +1014,7 @@ export async function mount(canvas, opts){
          Hair is weighted down: a cell with hair cards in it is mostly
          air, and at full weight the head of hair round a face occludes
          the whole face rather than casting a fringe shadow on it. */
-      const fast = !!(opt2 && opt2.fast);
+      const fast = fast2;
       const grid = fast ? null : buildOcclusionGrid(parts.map(p2 => ({
         position: p2.d.position, weight: p2.soft ? .40 : 1 })));
       for(const p2 of parts){
@@ -804,8 +1031,54 @@ export async function mount(canvas, opts){
         p2.d.color = c;
       }
       for(const p2 of parts){
-        const m = geom(p2.d); m.material = p2.mat; group.add(m);
+        const m = geom(p2.d);
+        m.material = DEF.attach(p2.mat, !!p2.d.__expr, !!p2.d.__arm);
+        /* The parts that ride on the head are rigid objects on a group
+           that turns; everything else is deformed in its own vertex
+           shader. Both use the same pivot and the same angles, so a
+           vertex at full head weight lands in exactly the same place by
+           either route and the hair does not slide off. */
+        group.add(m);
+        if(p2.tag === 'brows') browMesh = m;
+        if(p2.tag === 'lashes') lashMeshes.push(m);
       }
+    }
+
+    /* Where the body's own joints are, handed to the deformer. All of
+       it is measured off the posed figure rather than guessed, so a
+       slider that lengthens the neck moves the pivot the head turns
+       about along with it. */
+    {
+      const U = DEF.uniforms, A1 = Bd2.axis['1'], A2 = Bd2.axis['-1'];
+      const nk = Bd2.neck;
+      U.uNeck.value.set(0, nk[1] - Bd2.h * .012, Bd2.sz);
+      // the ramp from 'this is the shoulder' to 'this is the head'
+      U.uNeckY.value.set(nk[1] - Bd2.h * .035, eyeY2 - gapS * 1.02);
+      U.uChestC.value.set(0, Bd2.sy - Bd2.h * .105, Bd2.sz + Bd2.h * .022);
+      U.uChestR.value.set(Bd2.h * .105, Bd2.h * .0055);
+      U.uShR.value.set(A1.S[0], A1.S[1], A1.S[2]);
+      U.uShL.value.set(A2.S[0], A2.S[1], A2.S[2]);
+      U.uArmD.value.set(Math.abs(A1.d[0]), A1.d[1], A1.d[2]);
+      U.uArmT.value.set(A1.L * .03, A1.L * .26);
+      U.uArmR.value.set(A1.L * .15, A1.L * .27);
+    }
+
+    /* headGroup turns about the neck, so it is PLACED at the neck and
+       everything in it is pulled back by the same vector. The meshes'
+       own coordinates are absolute, so this leaves them exactly where
+       they were and makes the rotation happen about the right point. */
+    {
+      const nk = DEF.uniforms.uNeck.value;
+      headGroup.position.copy(nk);
+      for(const c of headGroup.children) c.position.sub(nk);
+      browY0 = 0; lashY0 = lashMeshes.map(() => 0);
+      headY0 = nk.y;
+      {
+        const C = DEF.uniforms.uChestC.value, R = DEF.uniforms.uChestR.value.x || 1;
+        const dx = (nk.x - C.x) / R, dy = (nk.y - C.y) / R, dz = (nk.z - C.z) / R;
+        headCW = Math.exp(-(dx*dx + dy*dy + dz*dz));
+      }
+      faceScale = gapS;
     }
 
     const bb = new THREE.Box3().setFromObject(group);
@@ -839,6 +1112,7 @@ export async function mount(canvas, opts){
     const h = S * f[0], y = S * f[1];
     if(group) group.position.set(-bbCx, -bbMinY - y, -bbCz);
     if(pivot) pivot.position.set(0, y, 0);
+    pivotY0 = y;
     const dist = (h * .56) / Math.tan(22*Math.PI/360);
     cam.position.set(0, y, dist); cam.lookAt(0, y, 0);
   }
@@ -853,22 +1127,66 @@ export async function mount(canvas, opts){
   function rig(span){
     if(rigged) return;
     rigged = 1;
-    const key = new THREE.DirectionalLight(0xfff1e2, 1.45);
+    const key = new THREE.DirectionalLight(FILM ? 0xfff0dc : 0xfff1e2, FILM ? 1.70 : 1.45);
     key.position.set(-span*.7, span*1.05, span*.85);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -span*.45; key.shadow.camera.right = span*.45;
     key.shadow.camera.top = span*1.1; key.shadow.camera.bottom = -span*.1;
     key.shadow.camera.far = span*4; key.shadow.bias = -.0012;
-    key.shadow.normalBias = span*.013; key.shadow.radius = 6;
+    key.shadow.normalBias = span*.013; key.shadow.radius = FILM ? 10 : 6;
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0xa8c4ec, .50);
+    const fill = new THREE.DirectionalLight(FILM ? 0xbcd2f4 : 0xa8c4ec, FILM ? .54 : .50);
     fill.position.set(span*.9, span*.45, span*.7); scene.add(fill);
-    const rimL = new THREE.DirectionalLight(0xffeedc, 1.65);
+    const rimL = new THREE.DirectionalLight(FILM ? 0xffe6c4 : 0xffeedc, FILM ? 1.95 : 1.65);
     rimL.position.set(span*.35, span*.9, -span*1.0); scene.add(rimL);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(span*6, span*6),
-      new THREE.ShadowMaterial({ opacity:.46 }));
+      new THREE.ShadowMaterial({ opacity: FILM ? .28 : .46 }));
     floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
   }
+  /* One frame of being alive. Nine uniforms and four object transforms;
+     no buffer is touched, which is the whole reason this can run at
+     sixty while a rebuild takes a second. */
+  function applyDrive(st){
+    const U = DEF.uniforms;
+    U.uBreath.value = st.breath;
+    U.uHeadA.value.set(st.headX, st.headY);
+    U.uExpr.value.set(st.blink, st.smile, st.wide);
+    U.uArmA.value.set(st.armL, st.armR);
+    if(headGroup){
+      // XYZ order is Rx * Ry, which is the order the shader turns the
+      // skull in: yaw first, then pitch on the yawed head.
+      headGroup.rotation.set(st.headY, st.headX, 0);
+      /* The head lifts with the chest by exactly as much as the shader
+         lifts the skull it sits on -- the same Gaussian, evaluated at
+         the same point. Guessing a fraction here instead put four
+         millimetres between the scalp and the hair on every breath. */
+      headGroup.position.y = headY0 + st.breath * U.uChestR.value.y * headCW;
+    }
+    if(eyeGroup) for(const sk of eyeGroup.children){
+      sk.rotation.y = st.eyeX; sk.rotation.x = st.eyeY;
+    }
+    // the lashes ride the lid down, and the brows ride a surprise up
+    for(let i = 0; i < lashMeshes.length; i++)
+      lashMeshes[i].position.y = lashY0[i] - st.blink * faceScale * .17;
+    if(browMesh) browMesh.position.y = browY0 + st.browLift * faceScale * .15;
+    if(pivot){
+      pivot.position.y = pivotY0 + st.breath * (refSpan || 1) * .0012;
+      pivot.rotation.z = st.sway * .0045;
+    }
+  }
+
+  function tick(now){
+    if(!alive) return;
+    raf2 = requestAnimationFrame(tick);
+    if(!living || !group) return;
+    // a hidden tab should not be animating anything
+    if(typeof document !== 'undefined' && document.hidden){ lastT = 0; return; }
+    const dt = lastT ? (now - lastT) / 1000 : 1 / 60;
+    lastT = now;
+    applyDrive(drv.step(dt));
+    render();
+  }
+
   function render(){
     if(!alive) return;
     if(pivot){ pivot.rotation.y = yaw; pivot.rotation.x = pitch; }
@@ -892,7 +1210,7 @@ export async function mount(canvas, opts){
   function setYaw(a){ yaw = a; render(); }
   function snapshot(){ render(); return canvas.toDataURL('image/png'); }
   function dispose(){
-    alive = false; cancelAnimationFrame(raf);
+    alive = false; cancelAnimationFrame(raf); cancelAnimationFrame(raf2);
     if(group) disposeTree(group);
     for(const k in SK) SK[k].dispose();
     STRAND.dispose(); PORE.dispose(); FABRIC.dispose(); SSS.dispose();
@@ -916,6 +1234,27 @@ export async function mount(canvas, opts){
      bundle. Handing it back here is what lets the panel build itself
      from the same table the morphs are applied from, so a slider added
      to sliders.py appears in the app with no JavaScript change. */
+  /* Looking at something. x and y are -1..1 across the canvas, with y
+     positive downward, and null means nothing in particular -- at which
+     point she goes back to looking around the room on her own. */
+  function look(x, y){ drv.lookAt(x, y); }
+  function poke(){ drv.poke(); }
+  function wave(){ drv.wave(); }
+  function express(name){ drv.express(name); }
+  function setLiving(on){
+    living = !!on; lastT = 0;
+    if(!living){ applyDrive(drv.step(0)); render(); }
+  }
+
+  raf2 = requestAnimationFrame(tick);
+
   return { update, spin, setYaw, setOnly, setFrame, snapshot, resize, dispose,
+           look, poke, wave, express, setLiving,
+           /* The idle state and a way to push it through by hand. A
+              deformation that only ever happens inside a sixty-a-second
+              loop is a deformation that can only be debugged by filming
+              it; this makes every channel a thing a test can set and
+              screenshot. */
+           _drv: drv, _apply(){ applyDrive(drv); render(); },
            meta: B.head.sliders || null };
 }
