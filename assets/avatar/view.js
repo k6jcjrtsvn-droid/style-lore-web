@@ -12,7 +12,7 @@ import { makeBody, armsDown, armWeights, bodyNormals, refine, obscurance, relaxS
          buildOcclusionGrid, sampleOcclusion } from './body.js';
 import { top as mkTop, bottoms as mkBottom, skirt as mkSkirt, shoes as mkShoes }
   from './wardrobe.js';
-import { scalp, buildHair, buildBrows, buildLashes, capFront } from './hairgen.js';
+import { scalp, buildHair, buildBrows, buildLashes, capFront, shellFor } from './hairgen.js';
 import { makeDeform, Idle, EXPR } from './anim.js';
 import { studioEnv } from './env.js';
 
@@ -92,11 +92,26 @@ function eyeTex(THREE, hex, film){
   /* The iris, built from the back forwards: the dark pigment ring at the
      rim, the stroma, the collarette, then the fibres over all of it. */
   const rg = g.createRadialGradient(cx, cy, IR*.20, cx, cy, IR);
-  rg.addColorStop(0,   dark);
-  rg.addColorStop(.34, hx);
-  rg.addColorStop(.62, lit);
-  rg.addColorStop(.88, hx);
-  rg.addColorStop(1,   dark);
+  /* A drawn iris is lit from the middle out: pale at the pupil,
+     saturated through the body, dark at the rim. The photographic
+     build is the other way round -- dark centre, light ring -- which
+     is true of a real eye and reads as a flat disc at this size. */
+  if(film){
+    /* A SMALL pale centre and a saturated body. Making the whole inner
+       half pale took the colour out of the eye entirely -- a grey iris
+       is worse than a flat one. */
+    rg.addColorStop(0,   lit);
+    rg.addColorStop(.20, hx);
+    rg.addColorStop(.62, hx);
+    rg.addColorStop(.90, dark);
+    rg.addColorStop(1,   dark);
+  } else {
+    rg.addColorStop(0,   dark);
+    rg.addColorStop(.34, hx);
+    rg.addColorStop(.62, lit);
+    rg.addColorStop(.88, hx);
+    rg.addColorStop(1,   dark);
+  }
   g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, IR, 0, 7); g.fill();
 
   for(let i = 0; i < 340; i++){                      // fibres
@@ -580,7 +595,7 @@ export async function mount(canvas, opts){
   r.setSize(W, H, false);
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = FILM ? .80 : .66;
+  r.toneMappingExposure = FILM ? .87 : .66;
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -700,7 +715,7 @@ export async function mount(canvas, opts){
                                // and warmer: the terrace lifts the shadow
                                // toward the ambient, which is cool, and a
                                // cool shadow on pale skin reads as wax
-                               c.setHSL(h.h * .95, Math.min(1, h.s * 1.72), h.l * 1.05); }
+                               c.setHSL(h.h * .95, Math.min(1, h.s * 1.90), h.l * 0.97); }
                      return c; })(),
       vertexColors:true,
       roughness:1, metalness:0, roughnessMap:SK.rough, normalMap:SK.normal,
@@ -762,7 +777,7 @@ export async function mount(canvas, opts){
        describing the form and started describing the mesh -- hard edges
        appeared along the jaw and under the cheek that were the
        geometry's own noise being quantised, not shapes anyone drew. */
-    return FILM ? withToonLevels(THREE, sk, .50) : sk;
+    return FILM ? withToonLevels(THREE, sk, .42) : sk;
   };
   const cardMat = hex => withTransmit(THREE, new THREE.MeshPhysicalMaterial({
     color:hex, map:STRAND, alphaTest:.40, transparent:false, vertexColors:true,
@@ -803,7 +818,11 @@ export async function mount(canvas, opts){
   /* Lashes are nearly black and nearly matt: a lash that catches a
      highlight reads as a stray hair on the lens. */
   const lashMat = () => new THREE.MeshPhysicalMaterial({
-    color:0x15100f, vertexColors:true, roughness:.55, metalness:0,
+    /* Nearly black is right for a photograph of lashes and reads as
+       eyeliner on a drawn face, where the lash line is a soft dark
+       shape rather than a drawn stroke. */
+    color:FILM ? new THREE.Color(0x3a2a28) : 0x15100f,
+    vertexColors:true, roughness:.55, metalness:0,
     clearcoat:.25, clearcoatRoughness:.4, sheen:0, specularIntensity:.25,
     envMapIntensity:.14, side:THREE.DoubleSide });
   const capMat = hex => new THREE.MeshStandardMaterial({
@@ -1161,7 +1180,8 @@ export async function mount(canvas, opts){
       /* The hairline comes down on a drawn head. The cranium warp adds
          a third of a head of forehead above the brow, and a hairline
          left where it was turns that into a bare dome. */
-      const HL = FILM ? .90 : .76;
+      const SH = FILM ? shellFor(fig.hair, gapS) : null;
+      const HL = FILM ? SH.front : .76;
       /* Under the film look the shell is not a cap, it is the HAIRSTYLE.
 
          Cards alone can only ever make separated strips, and a head of
@@ -1176,14 +1196,14 @@ export async function mount(canvas, opts){
          carries the same surface down past the ears into a bob, and
          `puff` gives it the volume a skull does not have. The face
          stays clear because `front` still governs the front. */
-      const PUFF = FILM ? gapS * .34 : 0;
+      const PUFF = FILM ? SH.puff : 0;
       /* A drawn hairline is a drawn LINE. The jitter exists because a
          smooth cut across a forehead reads as a swimming cap when the
          hair is made of strands -- but a sculpted shell is not strands,
          and at this vertex spacing the jitter is a staircase rather
          than a raggedness. */
-      const SHP = FILM ? { drop: gapS * 1.30, side: gapS * 0.85,
-                           undulate: gapS * .085, ragged: .015, smoothEdge: 9 } : {};
+      const SHP = FILM ? { drop: SH.drop, side: SH.side, undulate: SH.undulate,
+                           undFreq: SH.undFreq, ragged: .015, smoothEdge: 9 } : {};
       const cap = scalp(body, B.index, nrm, mid, Object.assign(
         { front:HL, thick:FILM ? gapS * .055 : .030, puff:PUFF }, SHP));
       const und = scalp(body, B.index, nrm, mid, Object.assign(

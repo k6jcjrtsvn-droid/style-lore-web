@@ -60,6 +60,46 @@ export function capFront(style, base){
   return (base == null ? .76 : base) + .20 * (o.fringe == null ? .9 : o.fringe);
 }
 
+/* The carved shell, per style.
+
+   Since the film look builds the hair as one sculpted volume rather
+   than as cards, every number that used to decide what a hairstyle
+   looked like -- card count, length, gravity, curl -- stopped doing
+   anything, and every style came out as the same bob. The style
+   picker was still there and no longer picked anything.
+
+   These are the numbers that decide the shape now, all of them in
+   units of the distance between the eyes so they survive the head
+   scale and every slider. `drop` is how far down the back it comes,
+   `side` how far past the ears, `puff` how much volume it carries off
+   the skull, `und` how deeply the locks are carved and `undF` how
+   finely, and `front` where the hairline sits.
+
+   `drop` cannot go past the shoulders: the shell is cut from the
+   BODY's own surface, so hair that long would be a sheet lying on the
+   shoulders rather than hanging off them. Long is a long bob here,
+   honestly, and hair that falls free wants a different build. */
+export const SHELL = {
+  /* `front` was pushed up to .9+ while a long style was sweeping hair
+     over an eye, which turned out to be the side drop's fault, not the
+     hairline's. With that fixed the hairline comes back down where a
+     drawn one belongs: a forehead with no hair on it at all reads as
+     receding, however clean the shell is. */
+  long:  { drop: 1.95, side: 1.05, puff: .42, und: .090, undF: 1.00, front: .84 },
+  bob:   { drop: 1.30, side: 0.80, puff: .34, und: .085, undF: 1.00, front: .86 },
+  wavy:  { drop: 1.80, side: 1.00, puff: .50, und: .120, undF: 0.80, front: .83 },
+  curls: { drop: 1.35, side: 0.85, puff: .62, und: .165, undF: 1.70, front: .82 },
+  short: { drop: 0.58, side: 0.40, puff: .25, und: .070, undF: 1.25, front: .90 },
+  crop:  { drop: 0.26, side: 0.16, puff: .16, und: .048, undF: 1.45, front: .95 },
+};
+
+/* The shell options for a style, in world units. */
+export function shellFor(style, gap){
+  const h = SHELL[style] || SHELL.bob;
+  return { drop: gap * h.drop, side: gap * h.side, puff: gap * h.puff,
+           undulate: gap * h.und, undFreq: h.undF, front: h.front };
+}
+
 /* scalpPos / scalpNrm are flat arrays, scalpTris a flat index array. */
 /* Hair, and two generators that lost to a third.
 
@@ -322,8 +362,13 @@ export function scalp(pos, index, nrm, eyeY, opts){
   const drop = o.drop || 0, sideK = o.side == null ? .20 : o.side;
   const hairline = i => {
     const zf = Math.max(0, Math.min(1, (pos[i*3+2] - zMin) / ((zMax - zMin) || 1)));
+    /* The side drop belongs to the BACK of the sides. Applied evenly
+       it lowers the hairline at the temples as much as behind the ear,
+       and a long style then came down over an eye -- the hair swept
+       across the face instead of framing it. */
+    const fade = 1 - .80 * Math.pow(zf, 0.8);
     return eyeY + front * Math.pow(zf, 1.5) - .06 + lift
-           - sideK * (Math.abs(pos[i*3]) / xMax)
+           - sideK * (Math.abs(pos[i*3]) / xMax) * fade
            - drop * (1 - Math.pow(zf, 0.55));
   };
   /* A hairline is not a drawn curve. Cutting the cap on a smooth
@@ -389,8 +434,9 @@ export function scalp(pos, index, nrm, eyeY, opts){
       // and it fades toward the crown: ridges over the top of the head
       // show up on the silhouette as lumps rather than as locks
       const k = Math.min(1, la / .28);
-      d += und * k * (0.58 * Math.sin(th * 8.0 + la * 2.1)
-                    + 0.42 * Math.sin(th * 13.0 - la * 3.4 + 1.7));
+      const F = o.undFreq || 1;
+      d += und * k * (0.58 * Math.sin(th * 8.0 * F + la * 2.1 * F)
+                    + 0.42 * Math.sin(th * 13.0 * F - la * 3.4 * F + 1.7));
     }
     return d;
   };
