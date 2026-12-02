@@ -181,7 +181,7 @@ export function Idle(){
     /* Nobody's face is at zero. A resting mouth with the corners
        exactly level reads as sullen, which is why every animated
        character is drawn with a trace of a smile even in repose. */
-    rest: 0.30, smile: 0.30, smileTgt: 0.30,
+    rest: 0.42, smile: 0.42, smileTgt: 0.42,
     wide: 0, wideTgt: 0,
     armL: 0, armR: 0, elbL: 0, elbR: 0, waveT: -1,
     t: 0, wanderAt: 2.5, look: null, browLift: 0,

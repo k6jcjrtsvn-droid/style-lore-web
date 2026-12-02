@@ -31,9 +31,28 @@ const SHOE = { flats:'flat', heels:'pump', boots:'ankle-boot', sneakers:'sneaker
                sandals:'sandal', loafers:'flat' };
 const SKIN = { s1:[.97,.87,.80], s2:[.95,.80,.67], s3:[.90,.72,.56], s4:[.82,.60,.44],
                s5:[.66,.45,.32], s6:[.50,.33,.23], s7:[.36,.23,.16], s8:[.25,.16,.11] };
+/* Flat skin needs its own palette.
+
+   Those are LINEAR albedos, chosen so that a physical shader with
+   scattering, a bounce and tone mapping on top of them lands on skin.
+   A flat two-tone fill has none of that, so they land on mud -- and
+   trying to rescue one by raising its HSL lightness in linear space
+   only washes the colour out, which is how a warm mid-brown became
+   grey. These are the sRGB colours a flat fill should actually BE,
+   chosen as colours rather than derived from the others. */
+const SKIN_FLAT = { s1:0xfbddc8, s2:0xf6cbac, s3:0xeeb188, s4:0xd9946a,
+                    s5:0xb06f45, s6:0x8c5433, s7:0x653a25, s8:0x4a2a1b };
 const HAIRC = { h1:0x1b1109, h2:0x2e1a0d, h3:0x5c3a1e, h4:0x7f5830, h5:0xa8834a,
                 h6:0xc9a96c, h7:0x6e2310, h8:0x3a3a44, h9:0x9a9a9a, h10:0xd8d2c8,
                 h11:0x8c4a7a, h12:0x3f5f8c };
+/* And flat hair, for the same reason as SKIN_FLAT and by the same
+   mistake first: lightening 0x2e1a0d toward white to stop it crushing
+   to black turned it GREY, because a lerp toward white takes the
+   saturation with it. Lighter AND still brown means choosing the
+   colour, not adjusting the other one. */
+const HAIR_FLAT = { h1:0x2b211c, h2:0x4a2f1d, h3:0x76491f, h4:0x9a6736,
+                    h5:0xc0914c, h6:0xdcbd7c, h7:0xa84a22, h8:0x3f4254,
+                    h9:0xadadad, h10:0xe4ded2, h11:0x9b5186, h12:0x4a6a9c };
 const GARMC = { c1:0x2A2622, c2:0x4A4F5C, c3:0x3E5C76, c4:0x6E8CA0, c5:0x7D9D7A,
                 c6:0xC2B49A, c7:0xE8DED1, c8:0xFFFFFF, c9:0xB9867A, c10:0xA14B5B,
                 c11:0x8C5A2B, c12:0xD4A24C, c13:0x6B4C8C, c14:0x2F6B6B };
@@ -65,7 +84,7 @@ function eyeTex(THREE, hex, film){
   warm.addColorStop(.5, 'rgba(255,255,255,0)');
   warm.addColorStop(1,  'rgba(188,126,116,.62)');
   g.fillStyle = warm; g.fillRect(0, 0, N, N);
-  const cx = N/2, cy = N/2, IR = N * (film ? 0.345 : 0.175);
+  const cx = N/2, cy = N/2, IR = N * (film ? 0.455 : 0.175);
   let seed = 0x9e3779b9;
   const rnd = () => {
     seed = (Math.imul(seed ^ (seed >>> 15), 2246822507) ^ 0x165667b1) >>> 0;
@@ -411,6 +430,40 @@ export function withToonLevels(THREE, m, amount){
   return m;
 }
 
+/* The tone ladder for a flat cartoon render.
+
+   A profile-photo avatar of the Facebook kind is not a soft-shaded
+   figure: it is flat colour with ONE shadow, and the shadow has an
+   edge. Everything this renderer spent weeks on -- subsurface
+   scattering, pore normals, roughness maps, clearcoat, a float
+   environment to reflect, cavity occlusion -- is in service of the
+   opposite thing, and on a face built for a cartoon it is what makes
+   the face look like a waxwork of a cartoon.
+
+   So the flat look does not turn those down, it turns them OFF, and
+   lights the figure through three.js's own toon material against this
+   ramp instead. Two tones, with a short transition between them: hard
+   enough to read as a drawn edge, soft enough not to crawl when the
+   head turns. The ramp is the whole lighting model. */
+function toonRamp(THREE, lo, at, width){
+  const N = 128, d = new Uint8Array(N * 4);
+  for(let i = 0; i < N; i++){
+    const x = (i + .5) / N;
+    let t = (x - (at - width * .5)) / width;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    t = t * t * (3 - 2 * t);
+    const v = Math.round(255 * (lo + (1 - lo) * t));
+    d[i*4] = d[i*4+1] = d[i*4+2] = v; d[i*4+3] = 255;
+  }
+  const t2 = new THREE.DataTexture(d, N, 1, THREE.RGBAFormat);
+  t2.colorSpace = THREE.NoColorSpace;
+  t2.minFilter = t2.magFilter = THREE.LinearFilter;
+  t2.wrapS = t2.wrapT = THREE.ClampToEdgeWrapping;
+  t2.generateMipmaps = false;
+  t2.needsUpdate = true;
+  return t2;
+}
+
 export function skinLUT(THREE, style){
   const W = 128, H = 64;
   const film = style === 'film';
@@ -594,14 +647,21 @@ export async function mount(canvas, opts){
   r.setPixelRatio(Math.min((window.devicePixelRatio || 1) * SS, 3.2));
   r.setSize(W, H, false);
   r.outputColorSpace = THREE.SRGBColorSpace;
-  r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = FILM ? .87 : .66;
+  /* No tone mapping under the flat look either: ACES exists to roll
+     highlights off a photographic range, and a flat fill has no
+     highlights to roll off -- all it does is desaturate the one tone
+     the whole figure is made of. */
+  r.toneMapping = FILM ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = FILM ? 1.0 : .66;
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
+  /* A light, flat plate. Every avatar of this kind is cut out against
+     a pale ground, and a dark studio backdrop was doing half the work
+     of making the figure look photographed. */
   scene.background = new THREE.Color(
-    o.background != null ? o.background : (FILM ? 0x232a3d : 0x191c22));
+    o.background != null ? o.background : (FILM ? 0xe9edf3 : 0x191c22));
   scene.environment = studioEnv(THREE, r, { look: LOOK });
   const cam = new THREE.PerspectiveCamera(22, W/H, .1, 400);
 
@@ -641,6 +701,10 @@ export async function mount(canvas, opts){
   const SK = { mask, warm, normal, rough };
   const PORE = detailNormal(THREE, 'skin', 5);
   const SSS  = skinLUT(THREE, LOOK);
+  // skin keeps a touch more light in its shadow than cloth or hair does
+  const RAMP_SKIN  = FILM ? toonRamp(THREE, .50, .46, .115) : null;
+  const RAMP_CLOTH = FILM ? toonRamp(THREE, .44, .46, .105) : null;
+  const RAMP_HAIR  = FILM ? toonRamp(THREE, .54, .44, .130) : null;
   const FABRIC = detailNormal(THREE, 'cloth', 9);
   FABRIC.repeat.set(115, 115);
 
@@ -704,81 +768,83 @@ export async function mount(canvas, opts){
     m.castShadow = true; m.receiveShadow = true;
     return m;
   };
+  /* ---------------------------------------------------- the skin
+
+     Two materials behind one name. The photographic one is a physical
+     material with everything on it: roughness and normal maps, pore
+     detail, clearcoat, sheen, an environment to reflect and the
+     pre-integrated scattering table. The cartoon one is a toon
+     material, a flat colour and a two-tone ramp, and NONE of that.
+
+     Not "turned down" -- off. A profile avatar of the kind people
+     recognise is flat colour with one shadow that has an edge, and
+     every one of those features exists to do the opposite. Left on at
+     a tenth of strength they are what made a cartoon face read as a
+     waxwork of a cartoon: a smooth shape with specular crawling over
+     it, a cavity shadow in the smile line and a painted blush under
+     lighting flat enough to show exactly where it was painted. */
   const skinMat = (skinKey, browHex) => {
-    const m = new THREE.MeshPhysicalMaterial({
-      /* A drawn face is a more saturated face. Photographic skin is
-         surprisingly grey and the eye forgives it because everything
-         else in the frame is too; lift the whole figure's light and the
-         same colour reads as putty. */
-      color:(() => { const c = new THREE.Color().setRGB(...(SKIN[skinKey] || SKIN.s4));
-                     if(FILM){ const h = {}; c.getHSL(h);
-                               // and warmer: the terrace lifts the shadow
-                               // toward the ambient, which is cool, and a
-                               // cool shadow on pale skin reads as wax
-                               c.setHSL(h.h * .95, Math.min(1, h.s * 1.90), h.l * 0.97); }
-                     return c; })(),
-      vertexColors:true,
-      roughness:1, metalness:0, roughnessMap:SK.rough, normalMap:SK.normal,
-      /* Every pore, wrinkle and bit of skin texture is still there --
-         it is turned down, not thrown away, because turning it back up
-         is what the photographic look is. A drawn face is smooth; what
-         it keeps is the SHAPE, which is the normal map's job at a tenth
-         of this strength, not the pores. */
-      normalScale:new THREE.Vector2(FILM ? .13 : .34, FILM ? .13 : .34),
-      clearcoat:FILM ? .07 : .18, clearcoatRoughness:FILM ? .62 : .52,
-      sheen:FILM ? .22 : .5, sheenRoughness:.9, sheenColor:new THREE.Color(0xff9a80),
-      envMapIntensity:FILM ? .52 : .78, side:THREE.DoubleSide });
+    /* Flat skin gets flat colours. See SKIN_FLAT. */
+    const col = FILM
+      ? new THREE.Color(SKIN_FLAT[skinKey] || SKIN_FLAT.s4)
+      : new THREE.Color().setRGB(...(SKIN[skinKey] || SKIN.s4));
+    const m = FILM
+      ? new THREE.MeshToonMaterial({ color:col, gradientMap:RAMP_SKIN,
+                                     vertexColors:true, side:THREE.DoubleSide })
+      : new THREE.MeshPhysicalMaterial({
+          color:col, vertexColors:true,
+          roughness:1, metalness:0, roughnessMap:SK.rough, normalMap:SK.normal,
+          normalScale:new THREE.Vector2(.34, .34),
+          clearcoat:.18, clearcoatRoughness:.52,
+          sheen:.5, sheenRoughness:.9, sheenColor:new THREE.Color(0xff9a80),
+          envMapIntensity:.78, side:THREE.DoubleSide });
+
+    /* The features that live in the atlas rather than in geometry:
+       the lips, the nostril shadows, and a faint brow under the
+       strands. The toon material has no normal map, so it declares no
+       UV varying of its own and one has to be added -- reusing
+       vNormalMapUv there compiles against a varying that is not
+       there. */
+    const UVV = FILM ? 'vLoreUv' : 'vNormalMapUv';
     m.onBeforeCompile = sh => {
       sh.uniforms.skinMask = { value: SK.mask };
       sh.uniforms.skinWarm = { value: SK.warm };
       sh.uniforms.browColor = { value: new THREE.Color(browHex) };
-      sh.uniforms.lipColor  = { value: new THREE.Color(FILM ? 0xd0655e : 0xa8554f) };
+      sh.uniforms.lipColor  = { value: new THREE.Color(FILM ? 0xcf6a62 : 0xa8554f) };
+      if(FILM){
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vLoreUv;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLoreUv = uv;');
+      }
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\n' +
+          (FILM ? 'varying vec2 vLoreUv;\n' : '') +
           'uniform sampler2D skinMask; uniform sampler2D skinWarm;\n' +
           'uniform vec3 browColor; uniform vec3 lipColor;')
         .replace('#include <color_fragment>', '#include <color_fragment>\n' +
-          '{ vec4 mk = texture2D(skinMask, vNormalMapUv);\n' +
-          '  vec3 wm = texture2D(skinWarm, vNormalMapUv).rgb;\n' +
+          '{ vec4 mk = texture2D(skinMask, ' + UVV + ');\n' +
           '  vec3 b = diffuseColor.rgb;\n' +
-          /* The warm map's second channel is painted shading -- a shadow
-             under the cheekbone, one beside the nose. Photographic
-             lighting is contrasty enough to hide where it was painted;
-             the film look is not, and raised ambient on smooth skin
-             turned the same map into grey blotches on the cheek, plainly
-             visible the moment the camera could get close and the head
-             could turn. Under the film look the painting is turned most
-             of the way down and the lighting does the work, which is what
-             a drawn face wants anyway. */
-          /* The blush is two soft ovals painted into the warm map's red
-             channel, and multiplying by (1.10, 0.74, 0.70) does not add
-             pink so much as take green and blue away -- a DARKENING,
-             which on contrasty photographic skin reads as a cheek and on
-             smooth pale film skin reads as a smudge. Under the film look
-             it is turned down and given a colour that mostly adds warmth
-             rather than removing light. */
-          '  b = mix(b, b * ' + (FILM ? 'vec3(1.16,0.86,0.82)' : 'vec3(1.10,0.74,0.70)') +
-          ', wm.r * ' + (FILM ? '0.26' : '0.42') + ');\n' +
-          /* Painted shading goes almost entirely under the film look.
-             Terraced light turns a soft painted wedge into a hard
-             bordered patch -- the map was drawn to be hidden inside a
-             photographic falloff that is no longer there, and what is
-             left of it reads as a bruise on the cheek. The lighting
-             does the shading now; the map keeps only a trace. */
-          '  b = mix(b, b * vec3(0.70,0.48,0.44), wm.g * ' + (FILM ? '0.09' : '0.75') + ');\n' +
-          '  b *= (' + (FILM ? '0.93 + 0.07' : '0.66 + 0.34') + ' * mk.a);\n' +
-          '  b = mix(b, lipColor, mk.b * 0.88);\n' +
-          '  b = mix(b, browColor * 0.92, mk.r * 0.42);\n' +
-          '  b = mix(b, vec3(0.10,0.07,0.07), mk.g * 0.70);\n' +
+          (FILM
+            /* No painted shading and no painted blush at all. Flat light
+               shows where a painted shadow was painted, and the ONE
+               thing it cannot hide is a soft wedge with a border. */
+            ? '  b = mix(b, lipColor, mk.b * 0.58);\n' +
+              '  b = mix(b, browColor * 0.94, mk.r * 0.16);\n' +
+              '  b = mix(b, b * vec3(0.72,0.58,0.56), mk.g * 0.55);\n'
+            : '  vec3 wm = texture2D(skinWarm, ' + UVV + ').rgb;\n' +
+              '  b = mix(b, b * vec3(1.10,0.74,0.70), wm.r * 0.42);\n' +
+              '  b = mix(b, b * vec3(0.70,0.48,0.44), wm.g * 0.75);\n' +
+              '  b *= (0.66 + 0.34 * mk.a);\n' +
+              '  b = mix(b, lipColor, mk.b * 0.88);\n' +
+              '  b = mix(b, browColor * 0.92, mk.r * 0.42);\n' +
+              '  b = mix(b, vec3(0.10,0.07,0.07), mk.g * 0.70);\n') +
           '  diffuseColor.rgb = b; }');
     };
-    const sk = withSkinScatter(THREE, withDetail(THREE, m, PORE, 34, FILM ? .22 : .95), SSS);
-    /* Half way, not three quarters. At .74 the terraces stopped
-       describing the form and started describing the mesh -- hard edges
-       appeared along the jaw and under the cheek that were the
-       geometry's own noise being quantised, not shapes anyone drew. */
-    return FILM ? withToonLevels(THREE, sk, .42) : sk;
+    m.customProgramCacheKey = () => 'skin' + (FILM ? 'F' : 'R') + skinKey;
+    if(FILM) return m;
+    return withSkinScatter(THREE, withDetail(THREE, m, PORE, 34, .95), SSS);
   };
+
   const cardMat = hex => withTransmit(THREE, new THREE.MeshPhysicalMaterial({
     color:hex, map:STRAND, alphaTest:.40, transparent:false, vertexColors:true,
     /* A drawn lock has one broad band of light along it. Smoother and
@@ -806,7 +872,10 @@ export async function mount(canvas, opts){
      reflective -- a brow that catches the environment map reads as wet
      paint. Lit mostly by the key, which is what gives the strands their
      edge. */
-  const browMat = hex => new THREE.MeshPhysicalMaterial({
+  const browMat = hex => FILM ? new THREE.MeshBasicMaterial({
+    // a brow is a shape, not a lit surface
+    color:new THREE.Color(hex).multiplyScalar(.80), vertexColors:true,
+    side:THREE.DoubleSide }) : new THREE.MeshPhysicalMaterial({
     color:new THREE.Color(hex).multiplyScalar(.88), vertexColors:true,
     roughness:.48, metalness:0, clearcoat:.30, clearcoatRoughness:.38,
     sheen:0, envMapIntensity:.20, side:THREE.DoubleSide });
@@ -817,7 +886,9 @@ export async function mount(canvas, opts){
      as a bald spot. It wants to be the darkest thing on the head. */
   /* Lashes are nearly black and nearly matt: a lash that catches a
      highlight reads as a stray hair on the lens. */
-  const lashMat = () => new THREE.MeshPhysicalMaterial({
+  const lashMat = () => FILM ? new THREE.MeshBasicMaterial({
+    color:0x55403b, vertexColors:true, side:THREE.DoubleSide
+  }) : new THREE.MeshPhysicalMaterial({
     /* Nearly black is right for a photograph of lashes and reads as
        eyeliner on a drawn face, where the lash line is a soft dark
        shape rather than a drawn stroke. */
@@ -825,7 +896,13 @@ export async function mount(canvas, opts){
     vertexColors:true, roughness:.55, metalness:0,
     clearcoat:.25, clearcoatRoughness:.4, sheen:0, specularIntensity:.25,
     envMapIntensity:.14, side:THREE.DoubleSide });
-  const capMat = hex => new THREE.MeshStandardMaterial({
+  const capMat = hex => FILM ? new THREE.MeshToonMaterial({
+    /* The hair, flat: its own colour and one lighter tone where the
+       carved ridges face the key. A glossy anisotropic highlight is a
+       photograph of hair; a drawn head of hair has a band, and the
+       band is what the second tone of the ramp IS. */
+    color:new THREE.Color(hex), gradientMap:RAMP_HAIR,
+    side:THREE.DoubleSide }) : new THREE.MeshStandardMaterial({
     /* Dark, but not a hole. At .08 it was a black silhouette whose own
        outline read as the shape of the hair; now that it is cut back
        behind the fringe it only ever shows BETWEEN strands, so it can
@@ -851,7 +928,9 @@ export async function mount(canvas, opts){
      body's UVs now, so it tiles across them properly instead of sampling
      one texel for the whole shirt, which is what the roughness map had
      been doing. */
-  const clothMat = (hex, rough) => (FILM ? m2 => withToonLevels(THREE, m2, .34) : m2 => m2)(new THREE.MeshPhysicalMaterial({
+  const clothMat = (hex, rough) => FILM ? new THREE.MeshToonMaterial({
+    color:hex, gradientMap:RAMP_CLOTH, vertexColors:true, side:THREE.DoubleSide
+  }) : (m2 => m2)(new THREE.MeshPhysicalMaterial({
     color:hex, vertexColors:true,
     roughness:rough == null ? .86 : rough, metalness:0,
     roughnessMap:SK.rough, normalMap:FABRIC,
@@ -859,7 +938,9 @@ export async function mount(canvas, opts){
     sheen:FILM ? .45 : .7, sheenRoughness:.75,
     sheenColor:new THREE.Color(0xffffff), envMapIntensity:FILM ? .62 : .85,
     side:THREE.DoubleSide }));
-  const leather = hex => new THREE.MeshPhysicalMaterial({
+  const leather = hex => FILM ? new THREE.MeshToonMaterial({
+    color:hex == null ? 0x16161a : hex, gradientMap:RAMP_CLOTH,
+    vertexColors:true, side:THREE.DoubleSide }) : new THREE.MeshPhysicalMaterial({
     color:hex == null ? 0x16161a : hex, vertexColors:true,
     roughness:.34, metalness:0, clearcoat:.85,
     clearcoatRoughness:.22, envMapIntensity:1.2, side:THREE.DoubleSide });
@@ -871,9 +952,13 @@ export async function mount(canvas, opts){
      part of the look. Offsets, not overrides: every slider still moves
      from here. */
   const TOON_MIX = [
-    ['eyes/l-eye-height2-incr', .26], ['eyes/r-eye-height2-incr', .26],
-    ['eyes/l-eye-height1-incr', .22], ['eyes/r-eye-height1-incr', .22],
-    ['eyes/l-eye-height3-incr', .22], ['eyes/r-eye-height3-incr', .22],
+    /* Wide open. A profile avatar has to read as friendly at thumbnail
+       size, and a half-closed eye reads as tired at every size -- which
+       is what the lid opening was tuned to while a photographic render
+       still needed the lid to cut the iris for realism. */
+    ['eyes/l-eye-height2-incr', .58], ['eyes/r-eye-height2-incr', .58],
+    ['eyes/l-eye-height1-incr', .38], ['eyes/r-eye-height1-incr', .38],
+    ['eyes/l-eye-height3-incr', .38], ['eyes/r-eye-height3-incr', .38],
     ['eyebrows/eyebrows-trans-up', .80], ['eyebrows/eyebrows-angle-up', .35],
     ['l-ear-scale-decr', 0], ['ears/l-ear-scale-decr', .45], ['ears/r-ear-scale-decr', .45],
     ['nose/nose-point-up', .40], ['nose/nose-hump-decr', .45],
@@ -1030,7 +1115,7 @@ export async function mount(canvas, opts){
     headGroup = new THREE.Group(); group.add(headGroup);
     eyeGroup = new THREE.Group(); headGroup.add(eyeGroup);   // eyes only
     lashMeshes = []; browMesh = null;
-    const hairHex = HAIRC[fig.hairColor] || HAIRC.h2;
+    const hairHex = (FILM ? HAIR_FLAT : HAIRC)[fig.hairColor] || (FILM ? HAIR_FLAT.h2 : HAIRC.h2);
 
     /* Every part is built first and drawn afterwards, because the
        occlusion has to see all of them at once: the shadow a sleeve
@@ -1048,10 +1133,15 @@ export async function mount(canvas, opts){
        lighting, not from a cavity map. */
     const crease = (d, st, fl) => {
       if(!d) return d;
+      /* No cavity term at all under the flat look. It is a shading
+         trick that only works inside a photographic falloff; against
+         two flat tones it is a grey stain with a border, and that was
+         the wedge on the cheek that took six wrong suspects to find. */
+      if(FILM){ d.__crease = null; return d; }
       const ao = obscurance(d.position, d.normal, d.index,
-                            { strength: (st == null ? .55 : st) * (FILM ? .34 : 1),
+                            { strength: st == null ? .55 : st,
                               floor: fl == null ? .62 : fl });
-      if(ao) relaxScalar(ao, d.index, d.position.length / 3, FILM ? 5 : 2);
+      if(ao) relaxScalar(ao, d.index, d.position.length / 3, 2);
       d.__crease = ao;
       return d;
     };
@@ -1124,7 +1214,7 @@ export async function mount(canvas, opts){
                                 ? Math.max(0, Math.min(1, +fig.face.browThick)) : .5);
     // A drawn brow is a thin high arch, not a hedge. The slider still
     // moves from here; it just starts a long way lighter.
-    add(buildBrows(body, nrm, eLs, eRs, 11, { weight: browW * (FILM ? .40 : 1) }),
+    add(buildBrows(body, nrm, eLs, eRs, 11, { weight: browW * (FILM ? .62 : 1), hairs: FILM ? 1100 : 160 }),
         browMat(hairHex), 'brows', false, false, true);
 
     // the eyes, from the morphed helper spheres
@@ -1158,9 +1248,9 @@ export async function mount(canvas, opts){
       const sd = g === 'helper-l-eye' ? 'l' : 'r';
       const lash = buildLashes(helper, [
         { ids: B.helpers['helper-' + sd + '-eyelashes-2'], upper:true,
-          count:FILM ? 72 : 112, len:.30, wid:.022, up:.55, fwd:.80, sweep:.55, curl:.45 },
+          count:FILM ? 110 : 112, len:FILM ? .13 : .30, wid:FILM ? .026 : .022, up:.55, fwd:.80, sweep:.55, curl:.45 },
         { ids: B.helpers['helper-' + sd + '-eyelashes-1'], upper:false,
-          count:FILM ? 22 : 62, len:.15, wid:.020, up:.70, fwd:.70, sweep:.35, curl:.10 },
+          count:FILM ? 0 : 62, len:.15, wid:.020, up:.70, fwd:.70, sweep:.35, curl:.10 },
       ], c, rad, 17, c[0]);
       add(lash, lashMat(), 'lashes', false, false, true);
     }
@@ -1238,7 +1328,7 @@ export async function mount(canvas, opts){
          air, and at full weight the head of hair round a face occludes
          the whole face rather than casting a fringe shadow on it. */
       const fast = fast2;
-      const grid = fast ? null : buildOcclusionGrid(parts.map(p2 => ({
+      const grid = (fast || FILM) ? null : buildOcclusionGrid(parts.map(p2 => ({
         position: p2.d.position, weight: p2.soft ? .40 : 1 })));
       for(const p2 of parts){
         if(!p2.shaded) continue;
@@ -1388,20 +1478,33 @@ export async function mount(canvas, opts){
   function rig(span){
     if(rigged) return;
     rigged = 1;
-    const key = new THREE.DirectionalLight(FILM ? 0xfff0dc : 0xfff1e2, FILM ? 2.05 : 1.45);
-    key.position.set(-span*.7, span*1.05, span*.85);
+    /* A toon material reads no environment, so without an ambient term
+       there is no floor under the figure at all and the whole thing
+       renders at whatever the ramp's bottom step happens to be -- which
+       came out as mud. Flat shading wants the light split between a
+       constant and ONE direction, and nothing else: a second direction
+       puts a second terminator on the face and two soft-edged shadow
+       shapes crossing each other is exactly what this look is not. */
+    if(FILM) scene.add(new THREE.AmbientLight(0xffffff, .62));
+    const key = new THREE.DirectionalLight(FILM ? 0xffffff : 0xfff1e2, FILM ? .64 : 1.45);
+    /* Further round under the flat look. A nearly frontal key puts
+       the whole face on one step of the ramp and the result is a
+       sticker: what makes a flat face read as a head is one clean
+       division between a lit side and a shade side. */
+    if(FILM) key.position.set(-span*1.00, span*.86, span*.52);
+    else     key.position.set(-span*.7,  span*1.05, span*.85);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -span*.45; key.shadow.camera.right = span*.45;
     key.shadow.camera.top = span*1.1; key.shadow.camera.bottom = -span*.1;
     key.shadow.camera.far = span*4; key.shadow.bias = -.0012;
     key.shadow.normalBias = span*.013; key.shadow.radius = FILM ? 10 : 6;
     scene.add(key);
-    const fill = new THREE.DirectionalLight(FILM ? 0xd7dcf0 : 0xa8c4ec, FILM ? .46 : .50);
+    const fill = new THREE.DirectionalLight(FILM ? 0xffffff : 0xa8c4ec, FILM ? 0 : .50);
     fill.position.set(span*.9, span*.45, span*.7); scene.add(fill);
-    const rimL = new THREE.DirectionalLight(FILM ? 0xffe6c4 : 0xffeedc, FILM ? 1.95 : 1.65);
+    const rimL = new THREE.DirectionalLight(FILM ? 0xffffff : 0xffeedc, FILM ? 0 : 1.65);
     rimL.position.set(span*.35, span*.9, -span*1.0); scene.add(rimL);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(span*6, span*6),
-      new THREE.ShadowMaterial({ opacity: FILM ? .28 : .46 }));
+      new THREE.ShadowMaterial({ opacity: FILM ? .13 : .46 }));
     floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
   }
   /* One frame of being alive. Nine uniforms and four object transforms;
