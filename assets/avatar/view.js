@@ -353,30 +353,6 @@ function filmTint(v, lum, out){
   }
 }
 
-/* Hair, and four attempts at locks that did not work.
-
-   A drawn head of hair is a dozen large sculpted forms with a soft
-   edge and a highlight band, not a thousand fibres, so the obvious
-   move is to make the cards few and wide and give them a lock-shaped
-   texture. That was built -- four procedurally generated tapered locks
-   with soft shoulders and striations -- and it came out as confetti,
-   twice, at every width and density tried.
-
-   The reason is that this card generator was written for strands: each
-   card is placed with its own random sweep, curl and lean, which is
-   exactly right when a card is two millimetres wide and invisible on
-   its own, and exactly wrong when it is three centimetres wide and
-   reads as a shape. Wide cards need to be PLACED -- in ordered rows
-   following the flow of the hair, with neighbours agreeing about
-   direction -- and that is a different generator, not a parameter.
-
-   What did survive is the silhouette. scalp() now takes `puff`, which
-   gives the shell volume a skull does not have, and `drop` and `side`,
-   which carry the hairline down at the back and the sides without
-   taking the front with it. So the hair has a shape now, and fine
-   strands lie over it. That is most of the way, and it is honest about
-   the rest.  */
-
 /* Terrace the light that actually leaves the surface.
 
    Putting the steps in the scattering table only terraces the DIRECT
@@ -846,8 +822,11 @@ export async function mount(canvas, opts){
        under a wig -- the same mistake .45 made years ago, for the same
        reason: the locks are alpha-tested layers that eat light, and a
        smooth shell under them does not. */
-    color:new THREE.Color(hex).multiplyScalar(FILM ? .17 : .20),
-    roughness:FILM ? .78 : .95, metalness:0,
+        /* Under the film look this is the hair, not an under-layer, so it
+       is the hair's own colour and it is lit like a surface that wants
+       a highlight running across it. */
+    color:new THREE.Color(hex).multiplyScalar(FILM ? 1.0 : .20),
+    roughness:FILM ? .42 : .95, metalness:0,
     envMapIntensity:.06, side:THREE.DoubleSide });
   /* Cloth gets the weave as its normal map. The garments carry the
      body's UVs now, so it tiles across them properly instead of sampling
@@ -1198,7 +1177,13 @@ export async function mount(canvas, opts){
          `puff` gives it the volume a skull does not have. The face
          stays clear because `front` still governs the front. */
       const PUFF = FILM ? gapS * .34 : 0;
-      const SHP = FILM ? { drop: gapS * 1.30, side: gapS * 0.85 } : {};
+      /* A drawn hairline is a drawn LINE. The jitter exists because a
+         smooth cut across a forehead reads as a swimming cap when the
+         hair is made of strands -- but a sculpted shell is not strands,
+         and at this vertex spacing the jitter is a staircase rather
+         than a raggedness. */
+      const SHP = FILM ? { drop: gapS * 1.30, side: gapS * 0.85,
+                           undulate: gapS * .085, ragged: .015, smoothEdge: 9 } : {};
       const cap = scalp(body, B.index, nrm, mid, Object.assign(
         { front:HL, thick:FILM ? gapS * .055 : .030, puff:PUFF }, SHP));
       const und = scalp(body, B.index, nrm, mid, Object.assign(
@@ -1207,10 +1192,16 @@ export async function mount(canvas, opts){
         add({ position:und.pos, normal:und.nrm, index:und.tris, n:und.pos.length/3 },
             capMat(hairHex), 'cap', false, false, true);
       }
-      if(cap) add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7, 8,
-                            FILM ? { clump: 2.2, density: 0.60, fly: 0.22,
-                                     lengthK: 0.62, shade0: .40, shade1: .34 } : null),
-                  cardMat(hairHex), 'hair', false, true, true);
+      /* Cards only at the hem now, and few of them: the shell carries
+         the mass and the shape, and the loose ends at the bottom are
+         the one place a hard silhouette would give it away. */
+      /* No cards at all under the film look. They were there to soften
+         the hem and every version of them read as debris stuck to the
+         side of the head; the shell's own edge is cleaner than anything
+         they added. */
+      if(cap && !FILM)
+        add(buildHair(cap.pos, cap.nrm, cap.tris, hs, 7, 8, null),
+            cardMat(hairHex), 'hair', false, true, true);
     }
 
     /* Now that every part exists, the contact shadows. Everything is an

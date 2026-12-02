@@ -61,6 +61,38 @@ export function capFront(style, base){
 }
 
 /* scalpPos / scalpNrm are flat arrays, scalpTris a flat index array. */
+/* Hair, and two generators that lost to a third.
+
+   A drawn head of hair is a dozen large sculpted forms with a soft
+   edge and a highlight band, not a thousand fibres. Two ways to build
+   that were tried and neither worked.
+
+   First, wide cards with a lock-shaped texture, placed by buildHair().
+   Confetti, every time. buildHair places each card at a random point
+   with a random sweep, curl and lean, which is right when a card is
+   two millimetres wide and invisible alone and wrong when it is three
+   centimetres wide and reads as a shape: neighbours disagreed about
+   where the hair was going.
+
+   Second, an ordered generator -- locks in courses of constant depth
+   down from the crown, evenly spaced, brick-offset between courses,
+   each wide enough to overlap its neighbours, all following one flow
+   field. That fixed the confetti: it produced a coherent bob with
+   visible lock structure and no disagreement anywhere. It still was
+   not good, through ten renders of tuning. Locks wider than they were
+   long read as slabs; narrow enough to read as locks and the shell
+   showed between them; alphaTest turned every soft edge into a hard
+   one wherever it crossed the threshold. Hundreds of auto-placed alpha
+   quads do not become drawn hair by tuning.
+
+   What won is the opposite and much simpler: ONE smooth volume with
+   the locks carved into its SURFACE -- see `undulate` in scalp() --
+   lit so the ridges catch and the grooves fall away. No gaps are
+   possible, the silhouette is a curve rather than a row of tips, and
+   it costs no geometry beyond the shell that was already there. It is
+   what stylised games have always done, and it took three attempts to
+   arrive at it. */
+
 export function buildHair(scalpPos, scalpNrm, scalpTris, style, seed, slices, opt){
   const o0 = STYLISED[style] || STYLISED.long;
   /* Drawn hair is not a thousand strands, it is a dozen shapes.
@@ -324,17 +356,43 @@ export function scalp(pos, index, nrm, eyeY, opts){
      shape swells over the crown and comes back in where the hair meets
      the face. */
   const puff = o.puff || 0;
-  let pLo = Infinity, pHi = -Infinity;
-  if(puff) for(let i = 0; i < n; i++) if(sc[i]){
+  /* `undulate` carves the locks INTO the shell instead of laying them
+     on it as separate cards.
+
+     Hundreds of auto-placed alpha quads will not read as drawn hair at
+     any width, count or overlap -- ten renders went into establishing
+     that. What does read is what stylised games have always done: one
+     smooth volume with the lock shapes in its SURFACE, lit so the
+     ridges catch and the grooves fall away. It costs no extra geometry
+     at all, it cannot have gaps in it, and its silhouette is a curve
+     rather than a row of tips. */
+  const und = o.undulate || 0;
+  let pLo = Infinity, pHi = -Infinity, ucx = 0, ucz = 0, uN = 0;
+  if(puff || und) for(let i = 0; i < n; i++) if(sc[i]){
     if(pos[i*3+1] < pLo) pLo = pos[i*3+1];
     if(pos[i*3+1] > pHi) pHi = pos[i*3+1];
+    ucx += pos[i*3]; ucz += pos[i*3+2]; uN++;
   }
+  if(uN){ ucx /= uN; ucz /= uN; }
   const pSpan = (pHi - pLo) || 1;
   const off = i => {
-    if(!puff) return thick;
-    let t = (pos[i*3+1] - pLo) / pSpan;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    return thick + puff * (t * t * (3 - 2 * t));
+    let d = thick;
+    if(puff){
+      let t = (pos[i*3+1] - pLo) / pSpan;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      d += puff * (t * t * (3 - 2 * t));
+    }
+    if(und){
+      const th = Math.atan2(pos[i*3+2] - ucz, pos[i*3] - ucx);
+      const la = (pHi - pos[i*3+1]) / pSpan;
+      // two frequencies, so the ridges are not a corrugation
+      // and it fades toward the crown: ridges over the top of the head
+      // show up on the silhouette as lumps rather than as locks
+      const k = Math.min(1, la / .28);
+      d += und * k * (0.58 * Math.sin(th * 8.0 + la * 2.1)
+                    + 0.42 * Math.sin(th * 13.0 - la * 3.4 + 1.7));
+    }
+    return d;
   };
   for(let f = 0; f < index.length; f += 3){
     const a = index[f], b = index[f+1], c = index[f+2];
@@ -352,6 +410,51 @@ export function scalp(pos, index, nrm, eyeY, opts){
     TRI.push(map[a], map[b], map[c]);
   }
   if(!TRI.length) return null;
+
+  /* And the edge of the cut, smoothed along itself.
+
+     The hairline is a yes/no test per vertex on a mesh whose vertices
+     are a few millimetres apart. That is invisible when the hair is a
+     thousand strands and the edge is hidden among them, and it is a
+     STAIRCASE the moment the hair is one smooth shell and the edge is
+     the drawn line. Each boundary vertex has exactly two boundary
+     neighbours; sliding it toward the midpoint of those two, a few
+     times, turns the staircase into the curve the test was trying to
+     describe. Only the boundary moves, so nothing else in the shell
+     shifts. */
+  const sE = o.smoothEdge || 0;
+  if(sE){
+    const seen = new Map();
+    const key = (a, b) => (a < b ? a + ',' + b : b + ',' + a);
+    for(let f = 0; f < TRI.length; f += 3){
+      for(const [a, b] of [[TRI[f], TRI[f+1]], [TRI[f+1], TRI[f+2]], [TRI[f+2], TRI[f]]]){
+        const k = key(a, b);
+        seen.set(k, (seen.get(k) || 0) + 1);
+      }
+    }
+    const nb = new Map();
+    for(const [k, c] of seen){
+      if(c !== 1) continue;
+      const [a, b] = k.split(',').map(Number);
+      if(!nb.has(a)) nb.set(a, []); nb.get(a).push(b);
+      if(!nb.has(b)) nb.set(b, []); nb.get(b).push(a);
+    }
+    for(let pass = 0; pass < sE; pass++){
+      const next = new Map();
+      for(const [v, ns] of nb){
+        if(ns.length !== 2) continue;
+        const [a, b] = ns;
+        next.set(v, [ (P[a*3]   + P[b*3])   * .5,
+                      (P[a*3+1] + P[b*3+1]) * .5,
+                      (P[a*3+2] + P[b*3+2]) * .5 ]);
+      }
+      for(const [v, q] of next){
+        P[v*3]   += (q[0] - P[v*3])   * .62;
+        P[v*3+1] += (q[1] - P[v*3+1]) * .62;
+        P[v*3+2] += (q[2] - P[v*3+2]) * .62;
+      }
+    }
+  }
   return { pos: P, nrm: NN, tris: TRI };
 }
 
