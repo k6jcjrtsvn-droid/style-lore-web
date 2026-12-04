@@ -11206,7 +11206,7 @@ function PostCard({ post, profile, followingIds, onToggleFollow, onOpenProfile, 
     showComments ? e("div", { className:"comment-list" },
       threadComments(post.comments).map(node => e(CommentThread, {
         key: node.comment.id != null ? ("c"+node.comment.id) : ("i"+node.index),
-        node, profile, focusCommentId, focusRef, closetById, wearer,
+        node, profile, focusCommentId, focusRef, closetById,
         // No Reply button for a guest: it would open a reply banner with no
         // box under it, now that the composer is members-only.
         onReply: isGuest ? null : startReply, onOpenProfile, onReportComment: reportComment,
@@ -11265,7 +11265,7 @@ function threadComments(comments){
   return roots;
 }
 
-function CommentThread({ node, profile, focusCommentId, focusRef, closetById, onReply, onOpenProfile, onReportComment, isReply, wearer }){
+function CommentThread({ node, profile, focusCommentId, focusRef, closetById, onReply, onOpenProfile, onReportComment, isReply }){
   const c = node.comment;
   const isFocus = focusCommentId != null && c.id != null && String(c.id) === String(focusCommentId);
   // Per-comment reporting. Guideline 1.2 wants the report control on the
@@ -11344,7 +11344,7 @@ function CommentThread({ node, profile, focusCommentId, focusRef, closetById, on
     ),
     node.replies.map(child => e(CommentThread, {
       key: child.comment.id != null ? ("c"+child.comment.id) : ("i"+child.index),
-      node: child, profile, focusCommentId, focusRef, closetById, wearer, onReply, onOpenProfile, onReportComment, isReply: true,
+      node: child, profile, focusCommentId, focusRef, closetById, onReply, onOpenProfile, onReportComment, isReply: true,
     }))
   );
 }
@@ -11524,7 +11524,7 @@ function ProfileScreen({ id, viewer, onBack, onOpenProfile, onNameChange, onMess
     e("div", { className:"profile-head" },
       profileRow && profileRow.avatarUrl
         ? e("button", { type:"button", className:"zoomable", style:{ padding:0, borderRadius:"50%", lineHeight:0 }, "aria-label":"View profile photo", onClick: () => openPhoto(mediaUrl(profileRow.avatarUrl), displayName) }, e(Avatar, { url: profileRow.avatarUrl, name:displayName, size:72 }))
-        : e(Avatar, { url: null, name:displayName, size:72, figure:figure }),
+        : e(Avatar, { url: null, name:displayName, size:72 }),
       e("div", { style:{ flex:1, minWidth:0 } },
         e("div", { className:"profile-name" }, displayName),
         (profileRow && profileRow.bio)
