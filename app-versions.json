@@ -3,14 +3,14 @@
   "androidStoreUrl": "https://play.google.com/store/apps/details?id=com.stylelore.app",
   "iosStoreUrl": "https://apps.apple.com/app/id6813713328",
   "android": {
-    "version": "1.12",
-    "versionCode": 15,
-    "notes": "Meet Lorey (LOR-ee), the Style-LORE stylist \u2014 same reads on your photos, now by name. You can also style your friends: open a look someone posted, tap \"Style them\", and build an outfit out of their own closet. It arrives as a comment on their post.",
+    "version": "1.19",
+    "versionCode": 22,
+    "notes": "Fixes a blank home screen that could appear if your profile had no name saved. One screen can no longer take the whole app down with it. Lorey speaks with a natural voice and the microphone tells you plainly when it cannot hear you. Closet photos are captured at a higher resolution, so your pieces look sharper.",
     "url": "https://play.google.com/store/apps/details?id=com.stylelore.app"
   },
   "ios": {
-    "version": "1.0.2",
-    "notes": "Meet Lorey (LOR-ee), the Style-LORE stylist \u2014 same reads on your photos, now by name. You can also style your friends: open a look someone posted, tap \"Style them\", and build an outfit out of their own closet. It arrives as a comment on their post.",
+    "version": "1.0.10",
+    "notes": "Fixes a blank home screen that could appear if your profile had no name saved. One screen can no longer take the whole app down with it. Lorey speaks with a natural voice and the microphone tells you plainly when it cannot hear you. Closet photos are captured at a higher resolution, so your pieces look sharper.",
     "url": "https://apps.apple.com/app/id6813713328"
   }
 }
