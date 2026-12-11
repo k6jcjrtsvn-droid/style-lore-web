@@ -7953,6 +7953,25 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
       ) : null
     ) : null,
 
+    /* The result is the highest-intent moment in the whole product, and
+       until now it was the one screen that never mentioned the app. A
+       visitor who answered twenty-five questions was offered an email, an
+       account and twelve more questions -- and no way to take any of it
+       with them. The homepage got store badges in November; this is the
+       same omission one layer in.
+
+       StoreBadges returns null inside the native apps and routes through
+       /ios and /android so the existing click counter sees these, so this
+       needs no guard of its own beyond having a result to talk about. */
+    (hasKibbe && !IS_NATIVE_APP) ? e("div", { className:"card", style:{ marginBottom:16, padding:14 } },
+      e("div", { className:"eyebrow", style:{ marginBottom:6 } }, "Take it with you"),
+      e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:2 } },
+        "Your " + kibbeType.name + " result, in the app"),
+      e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:12 } },
+        "Log your closet and see what's missing, check a piece before you buy it, and ask Lorey for a read on a photo. Free on both stores."),
+      e(StoreBadges, { where:"result" })
+    ) : null,
+
     e("div", { style:{ marginBottom:28 } },
       e("div", { className:"eyebrow", style:{ marginBottom:4 } }, "Body & shape type"),
       hasKibbe ? e(React.Fragment, null,
