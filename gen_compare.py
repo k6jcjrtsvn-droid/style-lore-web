@@ -46,7 +46,12 @@ def fetch(url):
         return r.read().decode("utf-8", "replace")
 
 def text_of(frag):
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", frag)).strip()
+    # unescape matters. Entities survive tag-stripping as literal text, and the
+    # callers put the result through html.escape() on the way into the page,
+    # which escapes the ampersand a second time -- so a parent page writing
+    # "Deep Autumn&#x27;s" ends up rendering those nine characters to the
+    # reader, and handing them to Google inside the JSON-LD as well.
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", frag)).strip())
 
 def section(page, heading_pattern):
     m = re.search(r"<h2[^>]*>(?:" + heading_pattern + r")</h2>(.*?)(?=<h2|<p class=\"foot\")", page, re.S)
