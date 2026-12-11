@@ -201,7 +201,18 @@ def build():
                 answer = ""
                 if A.get("headline_other") == bn: answer = A["headline_line"]
                 elif B.get("headline_other") == an: answer = B["headline_line"]
-                if not answer: answer = A["neighbours"][b_id]
+                if not answer:
+                    # A neighbour clause is written to follow "<B name> \u2014 " on A's
+                    # own page, inside a section addressed to an A reader. Lifted out
+                    # of there it has no subject and its "you" silently means A. Give
+                    # both back. Nothing is invented: the words are still the page's.
+                    clause = A["neighbours"][b_id]
+                    clause = f"{bn} is {clause[0].lower()}{clause[1:]}"
+                    answer = re.sub(r"\bthan you\b", f"than {an}", clause, count=1)
+                # Either source starts mid-sentence, after a dash the parent page
+                # prints and this one does not. Here it follows "The short answer."
+                # and has to read as a sentence of its own.
+                answer = answer[0].upper() + answer[1:]
 
                 title = f"{an} vs {bn} — How to Tell Which One You Are | Style-LORE"
                 desc = (f"{an} or {bn}? The one difference that separates them, both palettes side by side, "
