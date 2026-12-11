@@ -7924,54 +7924,6 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
       )
     ),
 
-    onSignIn ? e("div", { className:"card", style:{ marginBottom:16, padding:14, borderColor:"var(--accent)" } },
-      e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:4 } }, "Keep this result"),
-      e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:10 } }, "It's saved on this phone for now. A free account keeps it across devices and unlocks Community, messages and closet sync."),
-      e(EmailMyResult, { kibbeId: hasKibbe ? kibbeType.id : null, seasonId: (colorResult && colorResult.seasonId) || null }),
-      e("button", { className:"btn btn-accent btn-sm", onClick:onSignIn }, "Create a free account")
-    ) : null,
-
-    // The style-word half and the photo refine used to sit IN FRONT of this
-    // screen. Both are offered from it now: someone who has just been told
-    // who they are will answer twelve more questions and hand over a photo;
-    // someone who has been told nothing will not.
-    (!hasStyle || !photoUsed) ? e("div", { className:"card", style:{ marginBottom:16, padding:14 } },
-      e("div", { className:"eyebrow", style:{ marginBottom:10 } }, "Keep going"),
-      !hasStyle ? e("div", { style:{ marginBottom: photoUsed ? 0 : 14 } },
-        e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:2 } }, "Add your style words"),
-        e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:10 } },
-          "Twelve quick ones on silhouette, color and fabric. They sharpen every suggestion in the app."),
-        e("button", { className:"btn btn-accent btn-sm", onClick: () => { track("quiz_part2_start", { from:"result" }); setStage("style-intro"); } },
-          "Twelve more questions")
-      ) : null,
-      !photoUsed ? e("div", null,
-        e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:2 } }, "Make this read sharper"),
-        e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:10 } },
-          "Add a full-body photo and we'll blend what it shows with your answers. It's read on your phone and never uploaded."),
-        e("button", { className:"btn btn-ghost btn-sm", onClick: () => { track("photo_refine_shown", { from:"result" }); setStage("photo"); } },
-          "Add a photo")
-      ) : null
-    ) : null,
-
-    /* The result is the highest-intent moment in the whole product, and
-       until now it was the one screen that never mentioned the app. A
-       visitor who answered twenty-five questions was offered an email, an
-       account and twelve more questions -- and no way to take any of it
-       with them. The homepage got store badges in November; this is the
-       same omission one layer in.
-
-       StoreBadges returns null inside the native apps and routes through
-       /ios and /android so the existing click counter sees these, so this
-       needs no guard of its own beyond having a result to talk about. */
-    (hasKibbe && !IS_NATIVE_APP) ? e("div", { className:"card", style:{ marginBottom:16, padding:14 } },
-      e("div", { className:"eyebrow", style:{ marginBottom:6 } }, "Take it with you"),
-      e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:2 } },
-        "Your " + kibbeType.name + " result, in the app"),
-      e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:12 } },
-        "Log your closet and see what's missing, check a piece before you buy it, and ask Lorey for a read on a photo. Free on both stores."),
-      e(StoreBadges, { where:"result" })
-    ) : null,
-
     e("div", { style:{ marginBottom:28 } },
       e("div", { className:"eyebrow", style:{ marginBottom:4 } }, "Body & shape type"),
       hasKibbe ? e(React.Fragment, null,
@@ -8015,6 +7967,63 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
         e("button", { className:"btn-text", onClick:retakeStyle }, "Take this part")
       )
     ),
+
+    /* The asks, AFTER the payoff.
+
+       These three cards used to sit between the hero and the type
+       description: 149 words and most of a phone screen of being asked
+       for things, in front of the one paragraph the whole quiz was for.
+       It is the November lesson one level deeper -- someone who has just
+       read who they are will answer twelve more questions, hand over a
+       photo and install the app; someone still waiting to find out will
+       not. So the result is delivered first and the asking happens here. */
+    onSignIn ? e("div", { className:"card", style:{ marginBottom:16, padding:14, borderColor:"var(--accent)" } },
+      e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:4 } }, "Keep this result"),
+      e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:10 } }, "Saved on this phone. An account keeps it everywhere, and opens Community."),
+      e(EmailMyResult, { kibbeId: hasKibbe ? kibbeType.id : null, seasonId: (colorResult && colorResult.seasonId) || null }),
+      e("button", { className:"btn btn-accent btn-sm", onClick:onSignIn }, "Create a free account")
+    ) : null,
+
+    // The style-word half and the photo refine used to sit IN FRONT of this
+    // screen. Both are offered from it now: someone who has just been told
+    // who they are will answer twelve more questions and hand over a photo;
+    // someone who has been told nothing will not.
+    (!hasStyle || !photoUsed) ? e("div", { className:"card", style:{ marginBottom:16, padding:14 } },
+      e("div", { className:"eyebrow", style:{ marginBottom:10 } }, "Keep going"),
+      !hasStyle ? e("div", { style:{ marginBottom: photoUsed ? 0 : 14 } },
+        e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:2 } }, "Add your style words"),
+        e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:10 } },
+          "Twelve quick ones on silhouette, color and fabric."),
+        e("button", { className:"btn btn-accent btn-sm", onClick: () => { track("quiz_part2_start", { from:"result" }); setStage("style-intro"); } },
+          "Twelve more questions")
+      ) : null,
+      !photoUsed ? e("div", null,
+        e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:2 } }, "Make this read sharper"),
+        e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:10 } },
+          "We'll blend a photo with your answers. Read on your phone, never uploaded."),
+        e("button", { className:"btn btn-ghost btn-sm", onClick: () => { track("photo_refine_shown", { from:"result" }); setStage("photo"); } },
+          "Add a photo")
+      ) : null
+    ) : null,
+
+    /* The result is the highest-intent moment in the whole product, and
+       until now it was the one screen that never mentioned the app. A
+       visitor who answered twenty-five questions was offered an email, an
+       account and twelve more questions -- and no way to take any of it
+       with them. The homepage got store badges in November; this is the
+       same omission one layer in.
+
+       StoreBadges returns null inside the native apps and routes through
+       /ios and /android so the existing click counter sees these, so this
+       needs no guard of its own beyond having a result to talk about. */
+    (hasKibbe && !IS_NATIVE_APP) ? e("div", { className:"card", style:{ marginBottom:16, padding:14 } },
+      e("div", { className:"eyebrow", style:{ marginBottom:6 } }, "Take it with you"),
+      e("div", { style:{ fontSize:14.5, fontWeight:600, marginBottom:2 } },
+        "Your " + kibbeType.name + " result, in the app"),
+      e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:12 } },
+        "Your closet, the checker, and Lorey's read on a photo. Free."),
+      e(StoreBadges, { where:"result" })
+    ) : null,
 
     // Shopping, right where someone has just been told what their lines are
     // and is most likely to want to act on it. Built from the results on
