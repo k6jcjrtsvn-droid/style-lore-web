@@ -97,7 +97,7 @@ G = {
   outfits=["A camel sheath dress, nude pumps and a slim watch.",
            "A grey blazer, silk shell, straight trousers and loafers.",
            "A trench over a fine-knit top and a straight midi skirt."],
-  mixup="Soft Classic — adds a little curve and softness; Dramatic Classic adds a little edge. Pure Classic sits right in the middle."),
+  mixup="Soft Classic — both stay balanced, but Soft Classic adds a little curve and softness; Dramatic Classic adds a little edge. Pure Classic sits right in the middle."),
  'soft-classic': dict(
   works=["Balanced shapes softened at the edges: a rounded lapel, a slightly gathered sleeve, a soft sheath.",
          "Smooth fabrics with a little drape — crepe de chine, soft wool, matte jersey.",
@@ -133,7 +133,7 @@ G = {
   outfits=["A fitted striped top, a cropped cardigan and a straight mini skirt.",
            "A short trench over a slim knit dress with flat ankle boots.",
            "A collared blouse with contrast buttons, tapered trousers and loafers."],
-  mixup="Soft Gamine — adds roundness and wants softer fabrics; pure Gamine is crisper and more mixed."),
+  mixup="Soft Gamine — both are small and mixed in feature, but Soft Gamine adds roundness and wants softer fabrics; pure Gamine is crisper."),
  'soft-gamine': dict(
   works=["Compact shapes with a little curve: a fitted cardigan, a rounded-collar blouse, a flared mini skirt.",
          "Soft, slightly textured fabrics — fine knit, cotton with stretch, lightweight tweed.",
