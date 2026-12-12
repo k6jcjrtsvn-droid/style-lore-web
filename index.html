@@ -631,27 +631,10 @@
   .verdict-neutral{background:var(--accent-soft); color:var(--accent);}
   .verdict-avoid{background:var(--danger-soft); color:var(--danger);}
 
-  .blend-bar{
-    display:flex;
-    width:100%;
-    height:14px;
-    border-radius:999px;
-    overflow:hidden;
-    background:var(--line-soft);
+  .guide-card{
+    border-left:5px solid var(--hero, var(--accent));
+    background:linear-gradient(180deg, color-mix(in srgb, var(--hero, var(--accent)) 7%, var(--raised)) 0%, var(--raised) 60%);
   }
-  .blend-bar-seg{height:100%;}
-
-  .blend-list{margin-top:14px;}
-  .blend-row{
-    display:flex;
-    align-items:center;
-    gap:12px;
-    padding:9px 0;
-    border-bottom:1px solid var(--line-soft);
-  }
-  .blend-row:last-child{border-bottom:none;}
-  .blend-row-name{flex:1; font-size:14px; font-weight:500;}
-  .blend-row-pct{font-size:14px; width:44px; text-align:right; color:var(--ink-soft);}
 
   .progress-track{
     height:3px;
@@ -1638,6 +1621,219 @@ const FAMILIES = [
   { id:"romantic", name:"Romantic", color:"var(--kibbe-romantic)" },
 ];
 const FAMILY_BY_ID = Object.fromEntries(FAMILIES.map(x => [x.id, x]));
+
+/* Per-type editorial for the result screen.
+ *
+ *  Lifted verbatim from the `G` table in gen_types.py, which is what
+ *  /types/<id>.html is built from, so the app and the site cannot drift
+ *  into telling somebody two different things about their own type.
+ *  Three "what works", two "what fights", one outfit, and the mix-up —
+ *  the rest of each type's material stays on the guide page, which is
+ *  what the card under this is for.
+ *
+ *  This replaced the blend bar and the blend percentage list. A number
+ *  like "68% Soft Natural, 22% Natural" reads as precision the quiz has
+ *  not earned: it is ten self-reported answers, not a measurement, and
+ *  the second figure mostly sent people off to read about a type that
+ *  is not theirs. What somebody wants at this moment is what their type
+ *  MEANS, so that is what the screen says now. */
+const KIBBE_GUIDE = {
+ "classic": {
+  "avoid": [
+   "Anything extreme — oversized, ultra-fitted, very ornate or very undone.",
+   "Loud prints and heavy texture that disrupt the smoothness."
+  ],
+  "compare": "",
+  "mixup": "Both stay balanced, but Soft Classic adds a little curve and softness; Dramatic Classic adds a little edge. Pure Classic sits right in the middle.",
+  "otherName": "Soft Classic",
+  "outfit": "A camel sheath dress, nude pumps and a slim watch.",
+  "works": [
+   "Balanced, symmetrical, moderate everything: a well-cut blazer, a knee-length skirt, a simple sheath.",
+   "Smooth, refined fabrics — fine wool, silk blends, quality cotton — in clean solids or subtle patterns.",
+   "Timeless details: a notched collar, a straight hem, a neat cuff."
+  ]
+ },
+ "dramatic": {
+  "avoid": [
+   "Small, fussy details — ruffles, tiny prints, delicate jewelry — get lost on a long, sharp frame.",
+   "Soft, clingy or overly draped fabrics blur the lines that are your strongest feature."
+  ],
+  "compare": "dramatic-vs-soft-dramatic",
+  "mixup": "Both are long and striking, but Soft Dramatic carries visible curve and wants fluid fabrics; pure Dramatic wants the fabric to stand up on its own.",
+  "otherName": "Soft Dramatic",
+  "outfit": "A black column dress, sharp pointed pumps, one long metal earring.",
+  "works": [
+   "Long, unbroken vertical lines: a column dress, a floor-length coat, a single-breasted suit worn as one piece.",
+   "Crisp, structured fabrics with some weight — gabardine, heavy crepe, leather, dense wool — that hold a sharp edge.",
+   "One large, bold detail rather than many small ones: an oversized lapel, a single statement earring, a wide belt."
+  ]
+ },
+ "dramatic-classic": {
+  "avoid": [
+   "Slouchy, unstructured pieces look untidy rather than relaxed.",
+   "Heavy ornamentation and romantic detail."
+  ],
+  "compare": "dramatic-classic-vs-classic",
+  "mixup": "Pure Classic is fully balanced; Dramatic Classic carries a little sharpness and can take a bolder shoulder or line.",
+  "otherName": "Classic",
+  "outfit": "A navy sharp-shouldered blazer, white shirt, cigarette trousers and pointed flats.",
+  "works": [
+   "Precise tailoring with a slight edge: a sharp-lapel blazer, a pencil skirt, a tailored shirt dress.",
+   "Smooth, medium-weight fabrics with structure — crepe, fine wool, cotton sateen.",
+   "Symmetrical, clean lines and a little contrast: a crisp collar, a defined shoulder."
+  ]
+ },
+ "flamboyant-gamine": {
+  "avoid": [
+   "Long, unbroken flowing lines that swallow a compact frame.",
+   "Soft, draped, romantic detail."
+  ],
+  "compare": "flamboyant-gamine-vs-gamine",
+  "mixup": "Pure Gamine is more mixed and playful; Flamboyant Gamine leans sharper and a touch longer in line.",
+  "otherName": "Gamine",
+  "outfit": "A cropped leather jacket, striped tee, straight jeans and loafers.",
+  "works": [
+   "Sharp, compact tailoring: a cropped jacket, a boxy blazer, a straight mini skirt.",
+   "Crisp fabrics with graphic contrast — bold stripes, colorblocking, geometric prints.",
+   "Broken-up lines and mixed pieces rather than one long silhouette."
+  ]
+ },
+ "flamboyant-natural": {
+  "avoid": [
+   "Anything fitted through the shoulder and rigid — a sharp, tight jacket looks borrowed.",
+   "Symmetry and precision: matching sets, tiny neat details, delicate jewelry."
+  ],
+  "compare": "dramatic-vs-flamboyant-natural",
+  "mixup": "Both are long, but Dramatic wants sharp and structured; Flamboyant Natural wants relaxed and broad.",
+  "otherName": "Dramatic",
+  "outfit": "An oversized camel blazer, white tee, straight jeans and loafers.",
+  "works": [
+   "Relaxed, unconstructed tailoring: an oversized blazer, a long trench, a boyfriend coat.",
+   "Natural textures with body — linen, suede, chunky knit, raw denim, tweed.",
+   "Long, easy layers that drape rather than cinch; asymmetry and undone details."
+  ]
+ },
+ "gamine": {
+  "avoid": [
+   "Long, heavy, flowing pieces that overwhelm a small frame.",
+   "Very plain, monochrome, unbroken looks that read flat on you."
+  ],
+  "compare": "gamine-vs-soft-gamine",
+  "mixup": "Both are small and mixed in feature, but Soft Gamine adds roundness and wants softer fabrics; pure Gamine is crisper.",
+  "otherName": "Soft Gamine",
+  "outfit": "A fitted striped top, a cropped cardigan and a straight mini skirt.",
+  "works": [
+   "Compact, mixed shapes: a fitted top with a straight skirt, a short jacket over a slim dress.",
+   "Crisp fabrics and lively details — contrast trim, buttons, small graphic prints.",
+   "Broken lines and a bit of contrast in every outfit; a mix of sharp and soft."
+  ]
+ },
+ "natural": {
+  "avoid": [
+   "Stiff, sharp tailoring with exaggerated shoulders.",
+   "Ornate detail — ruffles, sequins, lace — reads fussy against blunt, broad lines."
+  ],
+  "compare": "",
+  "mixup": "The softer sibling adds curve and wants gentle waist definition; pure Natural keeps it straighter.",
+  "otherName": "Soft Natural",
+  "outfit": "A boxy denim jacket, a plain tee, wide cropped trousers and white sneakers.",
+  "works": [
+   "Clean, easy shapes with a relaxed fit: a straight coat, a boxy jacket, a simple shift.",
+   "Matte, textured fabrics — cotton, wool, linen, suede — in earthy or muted tones.",
+   "Minimal ornamentation; let the texture and the cut do the talking."
+  ]
+ },
+ "romantic": {
+  "avoid": [
+   "Sharp tailoring, straight boxy lines and hard geometry.",
+   "Rough or stiff textures — heavy denim, canvas, leather with a hard edge."
+  ],
+  "compare": "soft-classic-vs-romantic",
+  "mixup": "Both are soft, but Soft Classic is balanced and polished; Romantic is all curve and needs the fabric to move.",
+  "otherName": "Soft Classic",
+  "outfit": "A draped blush dress with a sweetheart neckline and rounded-toe heels.",
+  "works": [
+   "Soft, curve-following silhouettes: a draped dress, a rounded neckline, a gathered waist.",
+   "Plush, fluid fabrics — velvet, chiffon, jersey, cashmere, soft lace.",
+   "Rounded detail everywhere: ruffles at small scale, soft bows, a scoop or sweetheart neckline."
+  ]
+ },
+ "soft-classic": {
+  "avoid": [
+   "Sharp, angular tailoring and hard geometric details.",
+   "Anything heavy, chunky or oversized."
+  ],
+  "compare": "soft-natural-vs-soft-classic",
+  "mixup": "Both are soft, but Soft Natural is broader and more relaxed; Soft Classic stays polished and symmetrical.",
+  "otherName": "Soft Natural",
+  "outfit": "A blush wrap blouse, straight cream trousers and rounded-toe flats.",
+  "works": [
+   "Balanced shapes softened at the edges: a rounded lapel, a slightly gathered sleeve, a soft sheath.",
+   "Smooth fabrics with a little drape — crepe de chine, soft wool, matte jersey.",
+   "Gentle waist definition and rounded necklines."
+  ]
+ },
+ "soft-dramatic": {
+  "avoid": [
+   "Stiff, boxy tailoring with no waist reads heavy on a curvy, elongated frame.",
+   "Tiny, dainty details disappear; a delicate chain does nothing for you."
+  ],
+  "compare": "",
+  "mixup": "Both are curvy and glamorous, but Theatrical Romantic is petite and compact; Soft Dramatic is long and needs scale.",
+  "otherName": "Theatrical Romantic",
+  "outfit": "A bias-cut emerald slip dress, gold cuff, strappy heels.",
+  "works": [
+   "Long lines built in liquid fabrics: bias-cut silk, matte jersey, velvet, satin that pools and drapes.",
+   "Draped detail that follows the body — a cowl neck, a wrap dress, a sarong skirt, a plunging neckline.",
+   "Glamour at scale: large jewelry, a dramatic sleeve, a bold print that is big rather than busy."
+  ]
+ },
+ "soft-gamine": {
+  "avoid": [
+   "Long, straight, severe lines and hard geometry.",
+   "Oversized, heavy or very structured pieces."
+  ],
+  "compare": "soft-gamine-vs-theatrical-romantic",
+  "mixup": "Both are petite and curvy, but Theatrical Romantic is fully rounded and glamorous; Soft Gamine keeps some crispness and contrast.",
+  "otherName": "Theatrical Romantic",
+  "outfit": "A fitted rounded-collar blouse, a flared mini skirt and ballet flats.",
+  "works": [
+   "Compact shapes with a little curve: a fitted cardigan, a rounded-collar blouse, a flared mini skirt.",
+   "Soft, slightly textured fabrics — fine knit, cotton with stretch, lightweight tweed.",
+   "Playful, rounded detail: a peter pan collar, a puff sleeve, a bow at small scale."
+  ]
+ },
+ "soft-natural": {
+  "avoid": [
+   "Rigid tailoring and sharp shoulders overwhelm the softness.",
+   "Heavy embellishment and very ornate prints."
+  ],
+  "compare": "flamboyant-natural-vs-soft-natural",
+  "mixup": "Both are broad and relaxed, but Flamboyant Natural is longer and wants no waist emphasis; Soft Natural wants a little.",
+  "otherName": "Flamboyant Natural",
+  "outfit": "A soft wrap dress in rust jersey with tan flat sandals.",
+  "works": [
+   "Relaxed shapes with a gently defined waist: a wrap dress in a soft fabric, a belted cardigan.",
+   "Soft, slightly textured fabrics — brushed cotton, jersey, fine knit, washed silk.",
+   "Rounded, unfussy details: a scoop neck, a soft blouse, a slightly gathered skirt."
+  ]
+ },
+ "theatrical-romantic": {
+  "avoid": [
+   "Boxy, loose or heavy pieces that hide the curve.",
+   "Rough, matte, oversized textures."
+  ],
+  "compare": "theatrical-romantic-vs-romantic",
+  "mixup": "Pure Romantic is fully soft and rounded; Theatrical Romantic carries a sharp edge and can take a pointed toe or a defined shoulder.",
+  "otherName": "Romantic",
+  "outfit": "A fitted wrap dress in ruby satin with pointed slingbacks.",
+  "works": [
+   "Fitted, curve-following shapes with a sharp accent: a corseted top, a wrap dress with a deep V, a pencil skirt.",
+   "Luxurious, fluid fabrics — silk, satin, velvet, fine lace — that hug rather than hang.",
+   "Waist emphasis always, plus one sharp detail: a pointed shoe, a defined shoulder, a bold earring."
+  ]
+ }
+};
 
 const KIBBE_TYPES = [
   { id:"dramatic", name:"Dramatic", family:"dramatic", color:"var(--kibbe-dramatic)", tag:"Long lines, sharp edges, big statements.",
@@ -4494,8 +4690,14 @@ function topWords(blend, ids, n){
 /* Resolves a family blend + yin/yang modifier down to one of the 13
    Kibbe types via weighted Euclidean distance in a 6-dimensional space
    (5 family fractions + modifier), converted to a full 13-way pseudo-
-   blend via inverse-distance normalization so the existing BlendBar/
-   BlendList components can display it unchanged. */
+   blend via inverse-distance normalization.
+
+   Nothing displays that blend any more -- the result screen used to show
+   it as a bar and a percentage list, which read as precision ten
+   self-reported answers cannot support. It is still computed because the
+   checker needs it: idealAxesFromBlend() turns the full 13-way spread
+   into target axes, and a neighbouring type at 20% legitimately pulls
+   those targets. Useful as weights, misleading as a readout. */
 function matchKibbeType(familyPct, modScore){
   const f = {};
   FAMILIES.forEach(x => f[x.id] = (familyPct[x.id]||0) / 100);
@@ -6433,28 +6635,7 @@ function TypeSwatch({ id, pct, list }){
   );
 }
 
-function BlendBar({ blend, ids }){
-  const sorted = sortedBlend(blend, ids || KIBBE_TYPES).filter(x => x.pct > 0);
-  return e("div", { className:"blend-bar" },
-    sorted.map(x => e("div", {
-      key:x.id,
-      className:"blend-bar-seg",
-      style:{ width:x.pct+"%", background:x.color },
-      title:x.name+" "+x.pct+"%"
-    }))
-  );
-}
 
-function BlendList({ blend, ids }){
-  const sorted = sortedBlend(blend, ids || KIBBE_TYPES).filter(x => x.pct > 0);
-  return e("div", { className:"blend-list" },
-    sorted.map(x => e("div", { key:x.id, className:"blend-row" },
-      e("span", { className:"swatch-dot", style:{ background:x.color, width:9, height:9 } }),
-      e("span", { className:"blend-row-name" }, x.name),
-      e("span", { className:"blend-row-pct mono" }, x.pct+"%")
-    ))
-  );
-}
 
 function VerdictPill({ verdict }){
   const map = {
@@ -7590,6 +7771,57 @@ function EmailMyResult({ kibbeId, seasonId }){
   );
 }
 
+/* The explanation that replaced the percentage breakdown. */
+function KibbeExplainer({ typeId }){
+  const g = KIBBE_GUIDE[typeId];
+  if(!g) return null;
+  const row = (label, items) => e("div", { style:{ marginTop:16 } },
+    e("div", { className:"eyebrow", style:{ marginBottom:6 } }, label),
+    e("ul", { style:{ margin:0, paddingLeft:18 } },
+      items.map((x, i) => e("li", { key:i, style:{ fontSize:14, lineHeight:1.6, marginBottom:6 } }, x)))
+  );
+  return e(React.Fragment, null,
+    row("What works for you", g.works),
+    row("What fights your lines", g.avoid),
+    e("div", { style:{ marginTop:16 } },
+      e("div", { className:"eyebrow", style:{ marginBottom:6 } }, "One outfit to try"),
+      e("p", { style:{ fontSize:14, lineHeight:1.6, margin:0 } }, g.outfit))
+  );
+}
+
+/* The guide, as a card that is hard to miss.
+ *
+ *  It was a small button in a row of three, which is findable if you are
+ *  looking for it and invisible if you are not — and the guide is the
+ *  longest, most useful thing the product has about the answer it just
+ *  gave you. It gets its own card, at the moment the type has just been
+ *  explained, which is when somebody actually wants more of it. */
+function GuideCard({ type }){
+  const g = KIBBE_GUIDE[type.id];
+  return e("div", { className:"card guide-card", style:{ "--hero": type.color } },
+    e("div", { className:"eyebrow", style:{ marginBottom:6 } }, "Keep reading"),
+    e("div", { style:{ fontFamily:"var(--display)", fontSize:19, fontWeight:700, lineHeight:1.2, marginBottom:6 } },
+      "The full " + type.name + " guide"),
+    e("p", { style:{ fontSize:14, lineHeight:1.6, marginBottom:14, color:"var(--ink-soft)" } },
+      "Everything above, plus the fabrics and necklines that suit these lines, three complete outfits, and what to do when a piece almost works."),
+    e("a", {
+      className:"btn btn-accent btn-block", style:{ textDecoration:"none" },
+      href:"https://style-lore.com/types/" + type.id + ".html",
+      target:"_blank", rel:"noopener",
+      onClick: () => track("guide_open", { from:"result", type: type.id })
+    }, "Read the " + type.name + " guide"),
+    (g && g.mixup) ? e("p", { style:{ fontSize:13.5, lineHeight:1.6, marginTop:14, marginBottom:0, color:"var(--ink-soft)" } },
+      e("b", null, "Most often confused with " + g.otherName + ". "),
+      g.mixup + " ",
+      g.compare ? e("a", {
+        href:"https://style-lore.com/compare/" + g.compare + ".html",
+        target:"_blank", rel:"noopener",
+        onClick: () => track("compare_open", { from:"result", type: type.id })
+      }, "See them side by side") : null
+    ) : null
+  );
+}
+
 function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSaveStyle, onSignIn, colorResult, autoStart, onWardrobeChosen }){
   const colorSeasonForShare = (colorResult && colorResult.seasonId && COLOR_SEASON_BY_ID[colorResult.seasonId]) || null;
   const hasAnyResult = !!((kibbeResult && kibbeResult.kibbeTypeId) || styleLanguageResult);
@@ -7929,10 +8161,10 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
       hasKibbe ? e(React.Fragment, null,
         e("div", { className:"card" },
           e(KibbeArt, { id:kibbeType.id, name:kibbeType.name, note:"An outfit in " + kibbeType.name + " lines — a starting idea, not a rule." }),
-          e("p", { style:{ fontSize:14, lineHeight:1.6, marginBottom:14 } }, kibbeType.desc),
-          e(BlendBar, { blend: kibbeQuizResult.kibbeBlend, ids: KIBBE_TYPES }),
-          e(BlendList, { blend: kibbeQuizResult.kibbeBlend, ids: KIBBE_TYPES })
+          e("p", { style:{ fontSize:14.5, lineHeight:1.65, marginBottom:4 } }, kibbeType.desc),
+          e(KibbeExplainer, { typeId: kibbeType.id })
         ),
+        e(GuideCard, { type: kibbeType }),
         e("p", { className:"footnote", style:{ marginTop:14, marginBottom:10 } },
           "This is a starting read, not a fixed label — treat it as a v1 to refine as you log your closet and try the checker."),
         e("div", { style:{ display:"flex", gap:16, flexWrap:"wrap" } },
@@ -7956,8 +8188,10 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
       hasStyle ? e(React.Fragment, null,
         e("h2", { className:"screen-title", style:{ marginBottom:14 } }, words.map(w => w.name).join(", ")),
         e("div", { className:"card" },
-          e(BlendBar, { blend: styleQuizBlend, ids: STYLE_WORDS }),
-          e(BlendList, { blend: styleQuizBlend, ids: STYLE_WORDS })
+          e("p", { style:{ fontSize:14.5, lineHeight:1.65, margin:0 } },
+            "These are the words your answers kept circling back to. They are a vocabulary, not a verdict \u2014 " +
+            "the point is to be able to say what you want in a shop, or to someone helping you, " +
+            "instead of knowing it only when you see it.")
         ),
         e("p", { className:"footnote", style:{ marginTop:14, marginBottom:10 } },
           "This is a starting read of your style language, not a fixed label — it's meant to describe taste, and taste can shift."),
