@@ -4202,33 +4202,62 @@ const MOD_SKIP_OPTION = { label:"Not sure — skip this one", mod:null };
    the input to the 13-way Kibbe match below. */
 const BODY_QUESTIONS = [
   { id:"bone-structure", prompt:"Look at your wrists and collarbones. Which comes closest?", hint:"Bone structure",
-    help:"Feel along your wrist bone and collarbone — is the structure fine, sharp, broad, or padded?",
+    // The help used to read "is the structure fine, sharp, broad, or
+    // padded?" -- which is the five options compressed into a list, so it
+    // told somebody nothing they were not about to read anyway. Help text
+    // should say HOW to judge, not WHAT the choices are.
+    help:"Run a finger along the bone. Do you feel a distinct ridge, or a gentle rise under the skin?",
+    // All five describe the bone, in the same voice. Two of them used to
+    // address "you" and three did not, which is the kind of thing that
+    // makes a list feel unedited even when nobody can say why.
     options:[
-      { label:"Sharp and clearly defined — you can trace the bone with a finger", w:{dramatic:2} },
+      { label:"Sharp — the bone is easy to feel under a finger", w:{dramatic:2} },
       { label:"Broad and solid — sturdy rather than delicate", w:{natural:2, gamine:1} },
       { label:"Even and moderate — neither delicate nor broad", w:{classic:2} },
       { label:"Small and fine — narrow, neat joints", w:{gamine:2} },
-      { label:"Softly padded — the bone is there but gently covered", w:{romantic:2} },
+      { label:"Softly padded — the bone is there, under a gentle cover", w:{romantic:2} },
       SKIP_OPTION,
     ]},
   { id:"flesh", prompt:"Is your body more straight up-and-down, or more curved?", hint:"Straight or curved",
-    help:"Ignore your weight — this is the shape underneath, and it stays the same whether you are up or down a size.",
+    help:"Ignore your weight. This is the outline underneath, and it stays the same whether you're up or down a size.",
+    // The prompt asks a straight-or-curved question, so all five answers
+    // now sit on that one line, in the order straight -> curved. They used
+    // to describe five different things: "close to the bone" is anatomy
+    // language, "taut" is jargon, and "solid and even all over" was not an
+    // answer to the question being asked.
+    //
+    // Options 1 and 4 are still close -- in the system the difference is
+    // Gamine's small scale, not its outline -- so 4 names the smallness
+    // outright. Scale itself is asked properly two questions later.
     options:[
-      { label:"Straight up and down, close to the bone", w:{dramatic:2} },
-      { label:"Solid and even all over — an athletic build", w:{natural:2} },
-      { label:"Smooth and even, neither taut nor soft", w:{classic:2} },
-      { label:"Compact and tight, small all over", w:{gamine:2} },
-      { label:"Soft, with real curve at the bust and hip", w:{romantic:2} },
+      { label:"Straight \u2014 my waist doesn't go in much from my ribs or hips", w:{dramatic:2} },
+      { label:"Straight but solid \u2014 muscular rather than slim", w:{natural:2} },
+      { label:"In between \u2014 some shape, nothing dramatic", w:{classic:2} },
+      { label:"Straight and small \u2014 compact, not much of me either way", w:{gamine:2} },
+      { label:"Curved \u2014 my waist goes in clearly, my hips or bust go out", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"vertical-line", prompt:"In a full-length photo, do you read long and drawn-out, or compact?", hint:"Vertical line",
-    help:"This is proportion, not inches. Someone 5'2\" with long limbs and a long neck can read long; someone 5'9\" with a long torso and short limbs can read compact. Your height is a clue, not the answer.",
+  // Vertical line, asked the way people actually experience it.
+  //
+  // Kibbe's term is "long", and a first draft of this question used it.
+  // Nobody describes their own body as long. But almost everybody has an
+  // instinct about the gap between how tall they look and how tall they
+  // measure -- "people always think I'm taller than I am" is a thing
+  // people say unprompted. That gap IS the vertical line.
+  //
+  // It also keeps the height point while removing the height number,
+  // which is the whole correction this question exists to make. Under the
+  // old wording ("Tall, with long limbs" ... "Petite or compact") someone
+  // 5'2" with long limbs had to pick "petite" and was scored Gamine. She
+  // now picks "taller than I really am" and reads as a long vertical.
+  { id:"vertical-line", prompt:"In a full-length photo, do you look taller than you are, or shorter?", hint:"Vertical line",
+    help:"Not your actual height — how tall you look. Long arms and legs make someone look taller than they measure; a long body with short legs makes them look shorter.",
     options:[
-      { label:"Long and drawn-out — my limbs and neck take up a lot of the picture", w:{dramatic:2} },
-      { label:"Long, but broad and solid with it rather than slender", w:{natural:2, dramatic:1} },
-      { label:"In between — nothing about my proportions stands out either way", w:{classic:2} },
-      { label:"Compact — things sit close together, my limbs are short for my frame", w:{gamine:2} },
-      { label:"Compact and soft — short lines, with curve rather than angles", w:{romantic:2} },
+      { label:"Taller than I really am \u2014 long arms, legs and neck", w:{dramatic:2} },
+      { label:"Taller, but solid with it \u2014 not slim", w:{natural:2, dramatic:1} },
+      { label:"About right \u2014 I look the height I am", w:{classic:2} },
+      { label:"Shorter than I really am \u2014 short arms and legs for my body", w:{gamine:2} },
+      { label:"Shorter, and softer with it \u2014 more curve than angle", w:{romantic:2} },
       SKIP_OPTION,
     ]},
   { id:"frame-scale", prompt:"Now set height aside. How big is your frame itself?", hint:"Frame scale",
@@ -4341,39 +4370,66 @@ function computeModScore(answers){
 const STYLE_OPENER_COUNT = 3;
 
 const STYLE_LANGUAGE_QUESTIONS = [
-  { id:"best-outfit-what", prompt:"Think of the outfit you feel best in. What's doing the most work?", hint:"Your best outfit",
-    help:"The one you reach for when you need to feel like yourself. Not the most expensive or the most flattering \u2014 the one that makes you stand differently.",
+  { id:"best-outfit-what", prompt:"Think of the outfit you feel best in. What is it about it that makes you feel that way?", hint:"Your best outfit",
+    help:"The one you reach for when you need to feel like yourself.",
+    // Each option names the quality AND describes something recognisable.
+    // For a lot of people this is the first time they have been asked WHY
+    // an outfit works, so "the fit" on its own is not something to agree
+    // or disagree with -- "the shoulders are in the right place and
+    // nothing gapes" is.
     options:[
-      { label:"The fit \u2014 it sits exactly right on me", w:{tailored:2, polished:1} },
-      { label:"The ease \u2014 I can move and then forget I'm wearing it", w:{relaxed:2, comfortable:1} },
-      { label:"The shape \u2014 it has a real silhouette", w:{structured:2, bold:1} },
-      { label:"The fabric \u2014 how it feels and how it moves", w:{flowy:2, romantic:1} },
-      { label:"The colour \u2014 it does something for my face", w:{colorful:2, bold:1} },
-      { label:"The simplicity \u2014 there's nothing extra on it", w:{minimalist:2, understated:1} },
-      { label:"One detail I love", w:{statement:2, eclectic:1} },
-      SKIP_OPTION,
+      { label:"The fit \u2014 shoulders in the right place, length right, nothing pulls or gapes", w:{tailored:2, polished:1} },
+      { label:"The comfort \u2014 I can sit, reach and eat without thinking about it", w:{relaxed:2, comfortable:1} },
+      { label:"The shape \u2014 it gives me an outline instead of hanging straight down", w:{structured:2, bold:1} },
+      { label:"The fabric \u2014 the weight of it, the way it moves when I walk", w:{flowy:2, romantic:1} },
+      { label:"The color \u2014 my skin and eyes look brighter next to it", w:{colorful:2, bold:1} },
+      { label:"The simplicity \u2014 nothing fussy, nothing I keep having to adjust", w:{minimalist:2, understated:1} },
+      { label:"One detail \u2014 a collar, a print, a sleeve, and the rest is backdrop", w:{statement:2, eclectic:1} },
+      // Not SKIP_OPTION. isSkipOption() matches any label starting "not
+      // sure" and renders it as a small link under the buttons; this one
+      // is a real answer sitting with the others, because "I have never
+      // thought about why" is the honest state for a lot of people on
+      // question one and it should not look like giving up. Scores
+      // nothing, exactly as a skip would.
+      { label:"I'm not sure \u2014 it just works", w:{} },
     ]},
   { id:"best-outfit-feel", prompt:"And how do you feel when you're wearing it?", hint:"How it feels",
     help:"There's no better or worse answer here \u2014 these are just different things to want from clothes.",
+    // Bare adjectives asked people to interpret a word before they could
+    // answer. Each one now carries something checkable against an actual
+    // memory. "Pretty" is gone: it is the one word here that reads as
+    // gendered, and it is also a style term, so it was ambiguous between
+    // the FEELING and the AESTHETIC. "Confident" could not replace it --
+    // every option in this question is a kind of confident, so the word
+    // would have competed with "Powerful" for the same people instead of
+    // pointing at the softer register this slot exists to catch.
     options:[
-      { label:"Pulled together", w:{polished:2, sophisticated:1} },
-      { label:"Powerful", w:{bold:2, structured:1} },
-      { label:"Completely at ease", w:{effortless:2, comfortable:1} },
-      { label:"Pretty", w:{feminine:2, romantic:1} },
-      { label:"Like myself, and a little unexpected", w:{eclectic:2, playful:1} },
-      { label:"Quietly right \u2014 nobody needs to comment on it", w:{understated:2, minimalist:1} },
-      SKIP_OPTION,
+      { label:"Pulled together \u2014 like I've got my life in order, even if I haven't", w:{polished:2, sophisticated:1} },
+      { label:"Powerful \u2014 I take up more space in a room", w:{bold:2, structured:1} },
+      { label:"At ease \u2014 I forget I'm wearing it within ten minutes", w:{effortless:2, comfortable:1} },
+      { label:"Attractive \u2014 it's the one I'd want to be photographed in", w:{feminine:2, romantic:1} },
+      { label:"Like myself \u2014 a bit unexpected, and more me than anything else I own", w:{eclectic:2, playful:1} },
+      { label:"Low-key \u2014 I'd rather people notice me than what I'm wearing", w:{understated:2, minimalist:1} },
+      { label:"I'm not sure \u2014 I just feel good in it", w:{} },
     ]},
-  { id:"best-outfit-ruin", prompt:"What would ruin it?", hint:"What spoils it",
-    help:"Often the fastest way to name a taste is to name what it is not.",
+  { id:"best-outfit-ruin", prompt:"What would ruin that outfit for you?", hint:"What spoils it",
+    // Every answer here is a criticism of a way of dressing, and the one
+    // somebody calls "fussy" is the way somebody they love dresses. The
+    // second sentence is there to take the judgement out of it.
+    help:"The fastest way to name a taste is often to name what it isn't. None of these is a wrong way to dress.",
+    // Dropped the subjunctive: six "If it were"s in a row read like a
+    // grammar exercise. Each fault now leads with the word itself, so the
+    // list can be scanned, and the two thinnest options -- "loud" and
+    // "boring", which catch the strongest tastes in either direction --
+    // get the same detail as the rest.
     options:[
-      { label:"If it were fussy or over-decorated", w:{minimalist:2, understated:1} },
-      { label:"If it were stiff, or I couldn't move", w:{relaxed:2, effortless:1} },
-      { label:"If it were shapeless", w:{structured:2, tailored:1} },
-      { label:"If it were loud", w:{understated:2, sophisticated:1} },
-      { label:"If it were boring", w:{statement:2, bold:1} },
-      { label:"If it were harsh or hard-edged", w:{romantic:2, feminine:1} },
-      SKIP_OPTION,
+      { label:"Fussy \u2014 ruffles, trims, too much going on", w:{minimalist:2, understated:1} },
+      { label:"Stiff \u2014 I'd be aware of it all day", w:{relaxed:2, effortless:1} },
+      { label:"Shapeless \u2014 hanging off me with no line at all", w:{structured:2, tailored:1} },
+      { label:"Loud \u2014 bright, shiny, asking to be looked at", w:{understated:2, sophisticated:1} },
+      { label:"Boring \u2014 nothing about it worth a second look", w:{statement:2, bold:1} },
+      { label:"Harsh \u2014 sharp angles, heavy fabric, nothing soft", w:{romantic:2, feminine:1} },
+      { label:"I'm not sure \u2014 nothing springs to mind", w:{} },
     ]},
   { id:"weekend-outfit", prompt:"On a day with zero plans, what do you actually put on?", hint:"Weekend go-to",
     options:[
