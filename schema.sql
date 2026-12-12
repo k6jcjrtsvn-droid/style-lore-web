@@ -316,6 +316,10 @@ CREATE TABLE IF NOT EXISTS closet_items (
   photo_data MEDIUMTEXT DEFAULT NULL,
   created_at BIGINT NOT NULL,
   visibility VARCHAR(10) NOT NULL DEFAULT 'hidden',
+  -- Moderation only. Set by api/admin_moderation.php, never by the device
+  -- sync in api/closet.php, which is why it survives a sync when
+  -- `visibility` does not. See ensure_closet_columns() in includes/helpers.php.
+  admin_hidden TINYINT(1) NOT NULL DEFAULT 0,
   author_name VARCHAR(60) NOT NULL DEFAULT '',
   KEY idx_account_created (account_id, created_at),
   KEY idx_visibility_created (visibility, created_at)

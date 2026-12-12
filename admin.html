@@ -101,7 +101,7 @@
 <body>
 <div class="wrap">
   <h1>Moderation queue</h1>
-  <p class="lede">Posts and comments with at least one open report. Not indexed, not linked from the app — bookmark this page.</p>
+  <p class="lede">Posts and comments with at least one open report, plus every public closet item. Not indexed, not linked from the app — bookmark this page.</p>
 
   <div id="gate" class="gate">
     <label for="secret" style="font-size:13px; display:block; margin-bottom:6px;">Admin secret</label>
@@ -119,6 +119,7 @@
       <div class="tabs">
         <button id="tab-posts" class="tab is-on" data-kind="posts">Posts</button>
         <button id="tab-comments" class="tab" data-kind="comments">Comments</button>
+        <button id="tab-closets" class="tab" data-kind="closets">Closets</button>
         <button id="tab-funnel" class="tab" data-kind="funnel">Funnel</button>
         <button id="tab-find" class="tab" data-kind="find">Find a person</button>
         <button id="tab-money" class="tab" data-kind="money">Money</button>
@@ -148,6 +149,8 @@
   var findQuery = "";
   // The named segment, when one is showing instead of a search.
   var findSegment = "";
+  // Closets tab: the owner filter, kept across tab switches like findQuery.
+  var closetOwner = "";
 
   /* The secret is a 32-character alphanumeric token, so anything outside
      printable ASCII got there by accident: a zero-width space or a
@@ -241,6 +244,62 @@
         '</div>' +
       '</div>'
     );
+  }
+
+  // A public closet item. There is no report button on one, so this is a
+  // browse-and-search list rather than a queue, and the only state a card
+  // carries is whether it is already hidden.
+  //
+  // data-id is the SERVER row id, not c.id: closet_item_to_public reports
+  // the app's own id for the item, which only has to be unique within one
+  // account, and moderation has to address one exact row.
+  function closetPhotoSrc(photo){
+    if(!photo) return "";
+    return photo.indexOf("data:") === 0 ? photo : "data:image/jpeg;base64," + photo;
+  }
+
+  function renderClosetItem(c){
+    var src = closetPhotoSrc(c.photo);
+    return (
+      '<div class="card" data-id="' + esc(c.rowId) + '">' +
+        '<div class="card-head"><b>' + esc(c.authorName || "Someone") + '</b>' +
+          (c.adminHidden ? '<span class="hidden-badge">hidden</span>' : '') + '</div>' +
+        '<div class="meta">' + timeAgo(c.createdAt) + '</div>' +
+        (c.description ? '<div class="caption">' + esc(c.description) + '</div>' : '') +
+        (src ? '<img src="' + esc(src) + '" alt="">' : '') +
+        '<div class="actions">' +
+          (c.adminHidden
+            ? '<button class="btn-ghost" data-action="unhide">Show it again</button>'
+            : '<button class="btn-danger" data-action="hide">Hide from everyone</button>') +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  // Hiding here takes an item out of the Community Closets feed, the owner's
+  // public profile, closet tips and post comments. It does NOT remove it from
+  // the owner's own closet, and it is not a delete: the row and the photo stay
+  // and "Show it again" puts it back.
+  function renderClosets(rows){
+    var head =
+      '<div class="card">' +
+        '<div class="card-head"><b>Public closet items</b></div>' +
+        '<div class="meta">Hiding one removes it from the Community Closets feed, that ' +
+          'person\u2019s public profile, closet tips and post comments. It stays in their own ' +
+          'closet and can be shown again.</div>' +
+        '<div style="display:flex; gap:8px; margin-top:10px;">' +
+          '<input id="closet-q" placeholder="Filter by name, or paste an account id" ' +
+            'autocomplete="off" spellcheck="false" value="' + esc(closetOwner) + '">' +
+          '<button class="btn-ghost" id="closet-go">Filter</button>' +
+        '</div>' +
+      '</div>';
+    if(rows === null) return head;
+    if(!rows.length){
+      return head + '<div class="empty">' +
+        (closetOwner ? 'Nobody matching that has a public closet item.'
+                     : 'No public closet items right now.') + '</div>';
+    }
+    return head + rows.map(renderClosetItem).join("");
   }
 
   /* The funnel tab. Clicks and signups are two separate populations - see
@@ -627,6 +686,22 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
       }
       return;
     }
+    if(wanted === "closets"){
+      try{
+        var cu = "/api/admin/moderation?type=closet" +
+          (closetOwner ? "&owner=" + encodeURIComponent(closetOwner) : "");
+        var cr = await fetch(cu, { headers:{ "X-Admin-Secret": secret() } });
+        if(cr.status === 401){ lock(rejectedMessage()); return; }
+        if(!cr.ok) throw new Error("Server said " + cr.status);
+        var cd = await cr.json();
+        if(wanted !== kind) return;
+        list.innerHTML = renderClosets(cd);
+      }catch(err){
+        list.innerHTML = renderClosets(null) +
+          '<div class="empty">Couldn\'t load the closets \u2014 ' + esc(err.message) + '</div>';
+      }
+      return;
+    }
     if(wanted === "money"){
       try{
         var mr = await fetch("/api/admin/money", { headers:{ "X-Admin-Secret": secret() } });
@@ -675,9 +750,9 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
     btn.disabled = true;
     actionError.textContent = "";
     try{
-      var payload = kind === "comments"
-        ? { commentId: Number(id), action: action }
-        : { postId: id, action: action };
+      var payload = kind === "comments" ? { commentId: Number(id), action: action }
+                  : kind === "closets"  ? { closetItemId: id, action: action }
+                  : { postId: id, action: action };
       var r = await fetch("/api/admin/moderation", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Secret": secret() },
@@ -699,8 +774,15 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
     findSegment = "";
     load();
   }
+  function runClosetFilter(){
+    var input = document.getElementById("closet-q");
+    closetOwner = input ? input.value.trim() : "";
+    load();
+  }
+
   list.addEventListener("click", function(ev){
     if(ev.target.id === "find-go"){ runFind(); return; }
+    if(ev.target.id === "closet-go"){ runClosetFilter(); return; }
     if(ev.target.id === "find-seg-quiz"){ findQuery = ""; findSegment = "quiz-no-post"; load(); return; }
     if(ev.target.id === "money-save"){ saveMoney(ev.target); return; }
     if(ev.target.id === "money-refresh"){ load(); return; }
@@ -712,6 +794,7 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
 
   list.addEventListener("keydown", function(ev){
     if(ev.target.id === "find-q" && ev.key === "Enter"){ ev.preventDefault(); runFind(); }
+    if(ev.target.id === "closet-q" && ev.key === "Enter"){ ev.preventDefault(); runClosetFilter(); }
   });
 
   Array.prototype.forEach.call(document.querySelectorAll(".tab"), function(tab){

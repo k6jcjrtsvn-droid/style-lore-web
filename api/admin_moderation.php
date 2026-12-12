@@ -16,6 +16,18 @@
  *         have broken the live moderation page the moment this deployed.
  * POST { commentId, action } -> hide/dismiss one comment, same semantics.
  *
+ * GET  ?type=closet&owner=<name or account id> -> public closet items.
+ * POST { closetItemId, action: "hide" | "unhide" } -> set closet_items
+ *   .admin_hidden. closetItemId is the SERVER row id (rowId in the GET
+ *   above), not the app's own id for the item, which repeats per account.
+ *
+ *   This is not posts.hidden by another name. A closet item is synced from
+ *   the member's device and the device's copy wins, so visibility and even
+ *   deleted_at are rewritten on their next sync; admin_hidden is the one
+ *   flag closet.php never touches. It removes the item from the Community
+ *   Closets feed, from that member's public profile, from closet tips and
+ *   from post comments -- but not from the member's own closet.
+ *
  * GET  -> every post with at least one outstanding report (reportCount >
  *         0), most-reported first — both posts already auto-hidden by
  *         REPORT_HIDE_THRESHOLD (see post_report.php) and posts still
@@ -46,7 +58,47 @@ function require_admin_secret(): void {
 
 require_admin_secret();
 $pdo = db();
-ensure_block_schema($pdo); // comments.hidden / report_count, comment_reports
+ensure_block_schema($pdo);   // comments.hidden / report_count, comment_reports
+ensure_closet_columns($pdo); // closet_items.admin_hidden
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && (string)($_GET['type'] ?? '') === 'closet') {
+    // Public closet items, newest first. There is no report button on a
+    // closet item, so unlike posts and comments there is no queue to work
+    // through -- this is a browse-and-search list instead, which is why it
+    // takes ?owner= and returns a small page at a time.
+    //
+    // Already-hidden items are included, or there would be no way to undo a
+    // hide. The photo comes with the row because a garment cannot be judged
+    // from its description, and photos are base64 in the database, so the
+    // limit stays small on purpose.
+    $owner = trim((string)($_GET['owner'] ?? ''));
+    $limit = (int)($_GET['limit'] ?? 24);
+    if ($limit < 1 || $limit > 60) $limit = 24;
+
+    $sql = "SELECT id, account_id, client_id, description, photo_data, created_at,
+                   visibility, admin_hidden, author_name
+            FROM closet_items
+            WHERE visibility = 'public' AND deleted_at IS NULL";
+    $args = [];
+    if ($owner !== '') {
+        $sql .= " AND (author_name LIKE ? OR account_id = ?)";
+        $args[] = '%' . $owner . '%';
+        $args[] = $owner;
+    }
+    $sql .= " ORDER BY created_at DESC LIMIT $limit";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($args);
+    json_response(array_map(function ($r) use ($pdo) {
+        $pub = closet_item_to_public($r, $pdo);
+        // closet_item_to_public reports the APP's id for this item, which is
+        // only unique within one account. Moderation addresses the server
+        // row, so send that separately and act on it.
+        $pub['rowId']       = (string)$r['id'];
+        $pub['adminHidden'] = (int)$r['admin_hidden'] === 1;
+        return $pub;
+    }, $stmt->fetchAll()));
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && (string)($_GET['type'] ?? '') === 'comments') {
     // The post's caption comes along so a one-line comment can be judged in
@@ -101,6 +153,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postId = (string)($body['postId'] ?? '');
     $commentId = isset($body['commentId']) ? (int)$body['commentId'] : 0;
     $action = (string)($body['action'] ?? '');
+    $closetItemId = (string)($body['closetItemId'] ?? '');
+
+    if ($closetItemId !== '') {
+        // 'unhide' rather than 'dismiss': there are no closet reports to
+        // clear, so the only thing to undo is the hide itself.
+        if (!in_array($action, ['hide', 'unhide'], true)) {
+            error_response('Missing or invalid action.', 400);
+        }
+        $hidden = $action === 'hide' ? 1 : 0;
+        $stmt = $pdo->prepare('UPDATE closet_items SET admin_hidden = ? WHERE id = ?');
+        $stmt->execute([$hidden, $closetItemId]);
+        if ($stmt->rowCount() === 0) {
+            // Either the id is wrong or it already held that value. Say so
+            // rather than reporting a success that changed nothing.
+            $exists = $pdo->prepare('SELECT admin_hidden FROM closet_items WHERE id = ?');
+            $exists->execute([$closetItemId]);
+            $row = $exists->fetch();
+            if ($row === false) error_response('No closet item with that id.', 404);
+        }
+        json_response(['ok' => true, 'adminHidden' => $hidden === 1]);
+    }
 
     if ($commentId > 0) {
         if (!in_array($action, ['hide', 'dismiss'], true)) {

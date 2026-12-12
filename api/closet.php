@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $stmt = $pdo->prepare(
         "SELECT id, account_id, client_id, description, photo_data, created_at, visibility, author_name
          FROM closet_items
-         WHERE account_id = ? AND visibility = 'public' AND deleted_at IS NULL
+         WHERE account_id = ? AND visibility = 'public' AND admin_hidden = 0 AND deleted_at IS NULL
          ORDER BY created_at DESC"
     );
     $stmt->execute([$ownerId]);
@@ -133,6 +133,12 @@ try {
         if (!isset($byFingerprint[$row['fingerprint']])) $byFingerprint[$row['fingerprint']] = $row;
     }
 
+    // NOTE: admin_hidden is deliberately absent from every statement below.
+    // It is a moderation flag and the device must not be able to set, clear
+    // or round-trip it -- an INSERT leaves it at its default 0, and an
+    // UPDATE that does not name it leaves a hidden item hidden. Adding it to
+    // any of these statements would hand control of moderation back to the
+    // client. See ensure_closet_columns() in includes/helpers.php.
     $insert = $pdo->prepare(
         'INSERT INTO closet_items
            (id, account_id, client_id, description, photo_data, created_at, updated_at, visibility, author_name, price_cents, deleted_at)

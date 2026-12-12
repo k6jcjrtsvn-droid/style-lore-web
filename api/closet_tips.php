@@ -34,7 +34,7 @@ function closet_tips_find_item(PDO $pdo, string $ownerId, string $itemId): ?arra
     $st = $pdo->prepare(
         "SELECT id, account_id, client_id, description, visibility, deleted_at
            FROM closet_items
-          WHERE account_id = ? AND client_id = ? AND visibility = 'public' AND deleted_at IS NULL
+          WHERE account_id = ? AND client_id = ? AND visibility = 'public' AND admin_hidden = 0 AND deleted_at IS NULL
           LIMIT 1"
     );
     $st->execute([$ownerId, $itemId]);

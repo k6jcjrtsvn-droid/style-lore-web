@@ -26,7 +26,7 @@ $blockSql = blocked_filter_sql($blocked, 'account_id');
 $stmt = $pdo->prepare(
     "SELECT id, account_id, client_id, description, photo_data, created_at, visibility, author_name
      FROM closet_items
-     WHERE visibility = 'public' AND deleted_at IS NULL" . $blockSql . "
+     WHERE visibility = 'public' AND admin_hidden = 0 AND deleted_at IS NULL" . $blockSql . "
      ORDER BY created_at DESC LIMIT $limit"
 );
 $stmt->execute($blocked);

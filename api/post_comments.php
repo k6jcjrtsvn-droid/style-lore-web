@@ -89,7 +89,7 @@ if ($outfitIds && $postAuthorId !== '') {
         $place = implode(',', array_fill(0, count($outfitIds), '?'));
         $own = $pdo->prepare(
             "SELECT client_id FROM closet_items
-              WHERE account_id = ? AND visibility = 'public' AND deleted_at IS NULL
+              WHERE account_id = ? AND visibility = 'public' AND admin_hidden = 0 AND deleted_at IS NULL
                 AND client_id IN ($place)"
         );
         $own->execute(array_merge([$postAuthorId], $outfitIds));

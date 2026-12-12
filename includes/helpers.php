@@ -910,6 +910,26 @@ function ensure_device_token_columns(PDO $pdo): void {
  * best-effort: api/closet.php reads the account's existing rows and decides
  * per item, so it stays correct whether or not the index was created.
  */
+/** Closet sync columns, plus the one moderation flag.
+ *
+ *  admin_hidden IS NOT A SYNC COLUMN, and that is the whole point of it.
+ *  A closet item is owned by the member's device: api/closet.php resolves
+ *  conflicts last-write-wins and rewrites description, photo_data,
+ *  created_at, updated_at, visibility, author_name, price_cents and
+ *  deleted_at from whatever the device sends. So setting visibility to
+ *  'hidden' server-side does not hold -- the member's next sync puts it
+ *  straight back, and a tombstone is undone too, because the update path
+ *  sets deleted_at = NULL.
+ *
+ *  admin_hidden is therefore never named by any INSERT, UPDATE or adopt
+ *  statement in closet.php. A device cannot send it, cannot clear it, and
+ *  does not know it exists. Only api/admin_moderation.php writes it.
+ *  Every public read -- api/closet_feed.php and the public-profile branch
+ *  of api/closet.php -- filters on it.
+ *
+ *  It deliberately does NOT hide the item from its own owner. Moderation
+ *  takes something out of public view; it does not reach into somebody's
+ *  closet and delete their clothes. */
 function ensure_closet_columns(PDO $pdo): void {
     static $done = false; if ($done) return; $done = true;
     try {
@@ -917,7 +937,8 @@ function ensure_closet_columns(PDO $pdo): void {
             ADD COLUMN IF NOT EXISTS client_id VARCHAR(64) DEFAULT NULL,
             ADD COLUMN IF NOT EXISTS updated_at BIGINT DEFAULT NULL,
             ADD COLUMN IF NOT EXISTS deleted_at BIGINT DEFAULT NULL,
-            ADD COLUMN IF NOT EXISTS price_cents INT DEFAULT NULL');
+            ADD COLUMN IF NOT EXISTS price_cents INT DEFAULT NULL,
+            ADD COLUMN IF NOT EXISTS admin_hidden TINYINT(1) NOT NULL DEFAULT 0');
     } catch (Throwable $e) { error_log('ensure_closet_columns (add): ' . $e->getMessage()); }
     // Backfill so every existing row has a usable identity and timestamp.
     try { $pdo->exec('UPDATE closet_items SET client_id = id WHERE client_id IS NULL'); }
