@@ -16,7 +16,12 @@
  *         have broken the live moderation page the moment this deployed.
  * POST { commentId, action } -> hide/dismiss one comment, same semantics.
  *
- * GET  ?type=closet&owner=<name or account id> -> public closet items.
+ * GET  ?type=closet&owner=<name, email or account id> -> public closet
+ *   items, as { items: [...], owners: [...] }. owners says who matched the
+ *   search and how many closet items each has, public and hidden, so that
+ *   an empty list can tell "no such person" apart from "their closet is
+ *   private" -- the device-supplied author_name on the row is not the name
+ *   this page shows anywhere else, so searching it alone misleads.
  * POST { closetItemId, action: "hide" | "unhide" } -> set closet_items
  *   .admin_hidden. closetItemId is the SERVER row id (rowId in the GET
  *   above), not the app's own id for the item, which repeats per account.
@@ -74,22 +79,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && (string)($_GET['type'] ?? '') === 'c
     $owner = trim((string)($_GET['owner'] ?? ''));
     $limit = (int)($_GET['limit'] ?? 24);
     if ($limit < 1 || $limit > 60) $limit = 24;
+    $like = '%' . $owner . '%';
 
-    $sql = "SELECT id, account_id, client_id, description, photo_data, created_at,
-                   visibility, admin_hidden, author_name
-            FROM closet_items
-            WHERE visibility = 'public' AND deleted_at IS NULL";
-    $args = [];
+    // Match the name the ADMIN sees, which is not the one stored on the row.
+    // closet_items.author_name is whatever the device sent as visitorName at
+    // sync time -- it can be blank, stale, or a name the member has since
+    // changed. Everywhere the app shows a closet item it runs the owner
+    // through display_name(), which reads profiles.name and only falls back
+    // to the stored string. Searching author_name alone therefore misses
+    // people who are plainly findable everywhere else in this page.
+    $where = "ci.visibility = 'public' AND ci.admin_hidden IS NOT NULL AND ci.deleted_at IS NULL";
+    $args  = [];
     if ($owner !== '') {
-        $sql .= " AND (author_name LIKE ? OR account_id = ?)";
-        $args[] = '%' . $owner . '%';
-        $args[] = $owner;
+        $where .= " AND (COALESCE(p.name, '') LIKE ? OR ci.author_name LIKE ?
+                         OR a.email LIKE ? OR ci.account_id = ?)";
+        $args = [$like, $like, $like, $owner];
     }
-    $sql .= " ORDER BY created_at DESC LIMIT $limit";
-
-    $stmt = $pdo->prepare($sql);
+    $stmt = $pdo->prepare(
+        "SELECT ci.id, ci.account_id, ci.client_id, ci.description, ci.photo_data,
+                ci.created_at, ci.visibility, ci.admin_hidden, ci.author_name
+         FROM closet_items ci
+         LEFT JOIN profiles p ON p.id = ci.account_id
+         LEFT JOIN accounts a ON a.id = ci.account_id
+         WHERE $where
+         ORDER BY ci.created_at DESC LIMIT $limit"
+    );
     $stmt->execute($args);
-    json_response(array_map(function ($r) use ($pdo) {
+    $items = array_map(function ($r) use ($pdo) {
         $pub = closet_item_to_public($r, $pdo);
         // closet_item_to_public reports the APP's id for this item, which is
         // only unique within one account. Moderation addresses the server
@@ -97,7 +113,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && (string)($_GET['type'] ?? '') === 'c
         $pub['rowId']       = (string)$r['id'];
         $pub['adminHidden'] = (int)$r['admin_hidden'] === 1;
         return $pub;
-    }, $stmt->fetchAll()));
+    }, $stmt->fetchAll());
+
+    // Who matched, and what they actually have. Without this an empty result
+    // is unreadable: "no public closet items" and "no such person" and "that
+    // person's closet is all private" look identical, and the first guess is
+    // always that the search is broken.
+    $owners = [];
+    if ($owner !== '') {
+        $os = $pdo->prepare(
+            "SELECT a.id, a.email, COALESCE(p.name, '') AS name,
+                    (SELECT COUNT(*) FROM closet_items c
+                      WHERE c.account_id = a.id AND c.deleted_at IS NULL) AS total,
+                    (SELECT COUNT(*) FROM closet_items c
+                      WHERE c.account_id = a.id AND c.deleted_at IS NULL
+                        AND c.visibility = 'public') AS public_count,
+                    (SELECT COUNT(*) FROM closet_items c
+                      WHERE c.account_id = a.id AND c.deleted_at IS NULL
+                        AND c.admin_hidden = 1) AS hidden_count
+             FROM accounts a
+             LEFT JOIN profiles p ON p.id = a.id
+             WHERE COALESCE(p.name, '') LIKE ? OR a.email LIKE ? OR a.id = ?
+             ORDER BY a.created_at DESC LIMIT 10"
+        );
+        $os->execute([$like, $like, $owner]);
+        $owners = array_map(function ($r) {
+            return [
+                'accountId'   => $r['id'],
+                'name'        => $r['name'],
+                'email'       => $r['email'],
+                'total'       => (int)$r['total'],
+                'publicCount' => (int)$r['public_count'],
+                'hiddenCount' => (int)$r['hidden_count'],
+            ];
+        }, $os->fetchAll());
+    }
+
+    // An object, not the bare array the posts and comments queues return:
+    // this one has to say something when it finds nothing.
+    json_response(['items' => $items, 'owners' => $owners]);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && (string)($_GET['type'] ?? '') === 'comments') {

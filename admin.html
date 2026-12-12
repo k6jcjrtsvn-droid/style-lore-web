@@ -280,27 +280,65 @@
   // public profile, closet tips and post comments. It does NOT remove it from
   // the owner's own closet, and it is not a delete: the row and the photo stay
   // and "Show it again" puts it back.
-  function renderClosets(rows){
+  function renderClosets(data){
     var head =
       '<div class="card">' +
         '<div class="card-head"><b>Public closet items</b></div>' +
         '<div class="meta">Hiding one removes it from the Community Closets feed, that ' +
           'person\u2019s public profile, closet tips and post comments. It stays in their own ' +
-          'closet and can be shown again.</div>' +
+          'closet and can be shown again. Only PUBLIC items appear here \u2014 an item the ' +
+          'member keeps private is not visible to anyone and has nothing to take down.</div>' +
         '<div style="display:flex; gap:8px; margin-top:10px;">' +
-          '<input id="closet-q" placeholder="Filter by name, or paste an account id" ' +
+          '<input id="closet-q" placeholder="Filter by name, email, or account id" ' +
             'autocomplete="off" spellcheck="false" value="' + esc(closetOwner) + '">' +
           '<button class="btn-ghost" id="closet-go">Filter</button>' +
         '</div>' +
       '</div>';
-    if(rows === null) return head;
-    if(!rows.length){
-      return head + '<div class="empty">' +
-        (closetOwner ? 'Nobody matching that has a public closet item.'
+    if(data === null) return head;
+
+    // A bare array means the SERVER is still the old api/admin_moderation.php:
+    // it has no type=closet branch, so it quietly answered with the posts
+    // queue instead. Say so, because the symptom is an empty list that looks
+    // exactly like "nobody matched" and sends you hunting for the wrong bug.
+    if(Object.prototype.toString.call(data) === "[object Array]"){
+      return head + '<div class="empty">The server answered this with the posts queue, ' +
+        'which means <b>api/admin_moderation.php</b> on the live site is still the old ' +
+        'version. Upload it and reload.</div>';
+    }
+
+    var items = data.items || [];
+    var owners = data.owners || [];
+    var note = "";
+
+    // What the search actually found, so an empty list is readable. "No such
+    // person", "their closet is private" and "they have nothing" all produce
+    // zero rows and are three completely different problems.
+    if(closetOwner && owners.length){
+      note = '<div class="card"><div class="card-head"><b>Matched ' + owners.length +
+        (owners.length === 1 ? ' person' : ' people') + '</b></div>' +
+        owners.map(function(o){
+          var bits = o.total === 0
+            ? 'no closet items at all'
+            : o.publicCount + ' of ' + o.total + ' public' +
+              (o.hiddenCount ? ', ' + o.hiddenCount + ' hidden by you' : '');
+          return '<div class="meta" style="margin-top:6px">' +
+            '<b>' + esc(o.name || "(no name)") + '</b> \u00b7 ' + esc(o.email) +
+            ' \u2014 ' + bits + '</div>';
+        }).join("") + '</div>';
+    }
+    if(closetOwner && !owners.length){
+      note = '<div class="empty">Nobody matches \u201c' + esc(closetOwner) +
+        '\u201d by profile name, email or account id.</div>';
+    }
+
+    if(!items.length){
+      return head + note + '<div class="empty">' +
+        (closetOwner ? 'No public closet items from anyone matching that.'
                      : 'No public closet items right now.') + '</div>';
     }
-    return head + rows.map(renderClosetItem).join("");
+    return head + note + items.map(renderClosetItem).join("");
   }
+
 
   /* The funnel tab. Clicks and signups are two separate populations - see
      api/admin_funnel.php - so they are shown side by side and never divided
