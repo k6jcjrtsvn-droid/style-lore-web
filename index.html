@@ -4253,63 +4253,112 @@ const BODY_QUESTIONS = [
   { id:"vertical-line", prompt:"In a full-length photo, do you look taller than you are, or shorter?", hint:"Vertical line",
     help:"Not your actual height — how tall you look. Long arms and legs make someone look taller than they measure; a long body with short legs makes them look shorter.",
     options:[
-      { label:"Taller than I really am \u2014 long arms, legs and neck", w:{dramatic:2} },
-      { label:"Taller, but solid with it \u2014 not slim", w:{natural:2, dramatic:1} },
+      { label:"Taller than I really am \u2014 long legs, shorter body", w:{dramatic:2} },
+      { label:"Taller, but solid with it \u2014 long lines, not slim ones", w:{natural:2, dramatic:1} },
       { label:"About right \u2014 I look the height I am", w:{classic:2} },
-      { label:"Shorter than I really am \u2014 short arms and legs for my body", w:{gamine:2} },
+      { label:"Shorter than I really am \u2014 long body, shorter legs", w:{gamine:2} },
       { label:"Shorter, and softer with it \u2014 more curve than angle", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"frame-scale", prompt:"Now set height aside. How big is your frame itself?", hint:"Frame scale",
-    help:"Shoulders and ribcage, not weight. Square on to a mirror: do you take up a lot of width for your size, or very little?",
+  // "How big is your frame" invited people to think about weight, which
+  // is why the help had to immediately say "not weight". When the help is
+  // correcting the prompt, the prompt is usually the thing that is wrong.
+  // Asking about width directly does not invite the weight reading, so
+  // the correction stops carrying the question.
+  //
+  // It also dropped "Now set height aside": the question before this one
+  // already opens with "Not your actual height", and saying it twice in a
+  // row starts to sound like being told off.
+  { id:"frame-scale", prompt:"How broad are you across the shoulders?", hint:"Frame scale",
+    help:"Nothing to do with weight — this is the frame underneath. Square on to a mirror, do you take up a lot of width for your size, or very little?",
+    // Every option is a different everyday test, not a synonym for the
+    // word in front of it. "Broad -- wide across the shoulders" defines a
+    // word with itself and gives somebody nothing to check against.
     options:[
-      { label:"Broad — I take up real width across the shoulders", w:{natural:2} },
-      { label:"Narrow, but the bones read strongly", w:{dramatic:2} },
-      { label:"Moderate — neither broad nor narrow", w:{classic:2} },
-      { label:"Small and neat, whatever my height", w:{gamine:2} },
-      { label:"Small, but rounded rather than angular", w:{romantic:2} },
+      { label:"Broad \u2014 jackets pull across the shoulders unless I size up", w:{natural:2} },
+      { label:"Narrow but sharp \u2014 my collarbones and shoulder bones show clearly", w:{dramatic:2} },
+      { label:"Moderate \u2014 most things fit my shoulders without me thinking about it", w:{classic:2} },
+      { label:"Small \u2014 jacket seams tend to fall off the edge of my shoulder", w:{gamine:2} },
+      { label:"Small and sloped \u2014 narrow, and my shoulders slope rather than square off", w:{romantic:2} },
       SKIP_OPTION,
     ]},
   { id:"jaw", prompt:"Look at your jawline in a mirror, hair pulled back. Which comes closest?", hint:"Jawline",
-    help:"Run a finger along your jaw from ear to chin.",
+    // The old help said "run a finger along your jaw from ear to chin",
+    // which is the instruction the prompt has already given. It now says
+    // what to feel FOR, and then takes the weight off the answer: this is
+    // the one question that asks somebody to look at their own face and
+    // pick a word for it, which is a harder thing to be asked than
+    // shoulders or waist, and the honest fact is that no single question
+    // here decides anything.
+    help:"Does it turn a corner somewhere, or curve the whole way round? Whatever you pick, this is one of ten signals — it won't decide your result on its own.",
+    // Options 3 and 4 had no explanation while the other three did, and 3
+    // is where most people land. "Blunt" is precise inside Kibbe and
+    // close to meaningless outside it.
     options:[
-      { label:"Sharp and angular — you could trace it with a ruler", w:{dramatic:2} },
-      { label:"Square and blunt — a clean, straight edge", w:{natural:2} },
-      { label:"Oval and evenly balanced", w:{classic:2} },
-      { label:"Small, slightly pointed, compact", w:{gamine:2} },
-      { label:"Round and soft, no hard corners", w:{romantic:2} },
+      { label:"Sharp \u2014 a clear angle where my jaw turns up to my ear", w:{dramatic:2} },
+      { label:"Square \u2014 a straight edge along the bottom, corners at both ends", w:{natural:2} },
+      { label:"Oval \u2014 a gentle curve, no real corner anywhere", w:{classic:2} },
+      { label:"Small and slightly pointed \u2014 tapers in towards my chin", w:{gamine:2} },
+      { label:"Round and soft \u2014 no edge to find at all", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"torso-line", prompt:"Think about your shoulder-to-waist line. Which comes closest?", hint:"Torso line",
-    help:"Waist definition here means how much your waist narrows in from your ribs and hips, not how you dress it.",
+  // This asked for shoulders AND torso length AND waist in every option,
+  // and those three vary independently. Somebody with broad shoulders and
+  // a defined waist could not answer it: option 2 gave them broad
+  // shoulders with a straight waist, option 5 gave them a defined waist
+  // with sloped shoulders, and neither was them.
+  //
+  // It is now the waist alone. Shoulders are the frame-scale question's
+  // job, and torso length moved into vertical-line, where it is really a
+  // leg-to-body ratio rather than a measurement on its own.
+  //
+  // "Waist definition" is gone too. The help had to spend a sentence
+  // defining it, which is the same tell as the old frame-scale prompt:
+  // when the help is explaining the question's own words, the question
+  // is using the wrong ones.
+  { id:"torso-line", prompt:"How much does your waist come in from your ribs and hips?", hint:"Your waist",
+    help:"Hands on your ribs, slide down to your hips. Does the line pull in sharply in between, or run fairly straight?",
     options:[
-      { label:"Straight shoulders, long torso, minimal waist definition", w:{dramatic:2} },
-      { label:"Broad shoulders, straight waist, athletic torso", w:{natural:2} },
-      { label:"Shoulders and waist in genuine balance, moderate definition", w:{classic:2} },
-      { label:"Narrow shoulders, short torso, small defined waist", w:{gamine:2} },
-      { label:"Sloped shoulders with a well-defined, curved waist", w:{romantic:2} },
+      { label:"Barely \u2014 my ribs and hips run almost straight down", w:{dramatic:2} },
+      { label:"A little, but I'm broad with it \u2014 more athletic than curvy", w:{natural:2} },
+      { label:"Somewhat \u2014 a noticeable waist, nothing extreme", w:{classic:2} },
+      { label:"A lot, in a small way \u2014 a clear waist on a short body", w:{gamine:2} },
+      { label:"A lot \u2014 my waist is much narrower than my ribs and hips", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"presence", prompt:"What word do new acquaintances tend to use for you?", hint:"First impression",
-    help:"Think of actual words a coworker or new acquaintance has used.",
+  // Was "what word do new acquaintances tend to use for you?", which
+  // asked people to remember what others had said about them. Two
+  // problems with that. Most people cannot recall it reliably, and the
+  // ones who can are recalling compliments -- "sweet" and "down-to-earth"
+  // get said out loud, "intense" gets thought and not said. So the
+  // question leaned away from option 1 before anybody answered it.
+  //
+  // Asking for somebody's own read removes both the memory and the
+  // politeness filter, and "people notice me before I say anything" is
+  // the Dramatic signal without requiring anyone to call themselves
+  // intense, which nobody does.
+  { id:"presence", prompt:"Which of these feels most like the impression you give?", hint:"First impression",
+    help:"Not how you'd like to come across \u2014 how you think you actually do.",
     options:[
-      { label:"“Striking” or “intense”", w:{dramatic:2} },
-      { label:"“Down-to-earth” or “easygoing”", w:{natural:2} },
-      { label:"“Polished” or “put-together”", w:{classic:2} },
-      { label:"“Quick” or “playful”", w:{gamine:2} },
-      { label:"“Sweet” or “warm”", w:{romantic:2} },
+      { label:"Striking \u2014 people notice me before I say anything", w:{dramatic:2} },
+      { label:"Easy-going \u2014 approachable and unfussy, no edge to me", w:{natural:2} },
+      { label:"Polished \u2014 people assume I'm organised", w:{classic:2} },
+      { label:"Quick \u2014 lively, and a bit playful with it", w:{gamine:2} },
+      { label:"Warm \u2014 people relax around me", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"clothing-instinct", prompt:"When an outfit is working, what is it actually doing for you?", hint:"Clothing instinct",
-    help:"Not what you think should work — what actually happens when it does.",
-    options:[
-      { label:"Skimming the body in one long, clean column", w:{dramatic:2} },
-      { label:"Giving room to move, nothing tight or fussy", w:{natural:2} },
-      { label:"Following your proportions closely, tailored and exact", w:{classic:2} },
-      { label:"Mixing pieces in a slightly playful, off-kilter way", w:{gamine:2} },
-      { label:"Wrapping or draping around your curves", w:{romantic:2} },
-      SKIP_OPTION,
-    ]},
+  // REMOVED: "clothing-instinct" -- "When an outfit is working, what is
+  // it actually doing for you?", with column / room to move / tailored /
+  // playful mix / draping.
+  //
+  // It asked the same thing as the opener's first question. Somebody who
+  // answered "the fit" there answered "tailored and exact" here, eleven
+  // questions later. The two fed different scorers, body type and style
+  // words, but nobody taking the quiz knows that -- it just reads as
+  // being asked twice, at the point where they have already answered ten.
+  //
+  // Dropping it costs exactly 2 weight from each of the five families, so
+  // the balance is unchanged. Part one is nine questions.
 ];
 
 /* MOD_QUESTIONS are separate from the family questions on purpose: they
@@ -4317,20 +4366,29 @@ const BODY_QUESTIONS = [
    result toward one of its variants (e.g. Natural toward Flamboyant
    Natural or Soft Natural) without diluting the family read itself. */
 const MOD_QUESTIONS = [
-  { id:"extreme", prompt:"Imagine your most flattering look pushed to its most extreme, most \"you\" version. Does it get…", hint:"Pushed to the extreme",
-    help:"There's no wrong answer here — just notice which direction it pulls.",
+  // One question, not two. "extreme" and "dressed-up" asked the same
+  // thing with the same scoring -- mod 1 / -1 / 0 in both -- so the
+  // second only ever confirmed the first.
+  //
+  // That looked like it cost resolution: two questions could average to
+  // 0.5, which sits near the 0.6 the soft- and flamboyant- types expect,
+  // where one question can only give -1, 0 or 1. But 0.5 required
+  // somebody to answer the SAME question two different ways, which is
+  // noise being read as nuance. -1 / 0 / 1 maps onto the three type
+  // tiers cleanly and is honest about how much we actually know.
+  //
+  // The prompt that went: "Imagine your most flattering look pushed to
+  // its most extreme, most 'you' version. Does it get..." -- three
+  // modifiers on one noun, ending in an ellipsis the options had to
+  // finish, so it could not be read on its own. It was also the only
+  // question in the quiz about a hypothetical rather than something
+  // real.
+  { id:"dressed-up", prompt:"When you dress up for something important, what changes?", hint:"Dressing up",
+    help:"Compared with how you'd dress on an ordinary day.",
     options:[
-      { label:"Sharper and more structured — more angles, more crisp edges", mod:1 },
-      { label:"Softer and more fluid — more curve, more drape", mod:-1 },
-      { label:"Neither — it just gets more of exactly what it already is", mod:0 },
-      MOD_SKIP_OPTION,
-    ]},
-  { id:"dressed-up", prompt:"When you get dressed up for something important, what actually changes?", hint:"Dressing up",
-    help:"Compare it to your everyday version of the same silhouette.",
-    options:[
-      { label:"The lines get crisper and more tailored", mod:1 },
-      { label:"The fabrics get softer and more fluid", mod:-1 },
-      { label:"Same silhouette, just an elevated version of it", mod:0 },
+      { label:"It gets sharper \u2014 crisper lines, more structure, a stronger shoulder", mod:1 },
+      { label:"It gets softer \u2014 more drape, more flow, softer fabrics", mod:-1 },
+      { label:"Not much \u2014 the same shapes, just a better version of them", mod:0 },
       MOD_SKIP_OPTION,
     ]},
 ];
