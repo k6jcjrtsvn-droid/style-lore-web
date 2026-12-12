@@ -4211,24 +4211,34 @@ const BODY_QUESTIONS = [
       { label:"Softly padded — the bone is there but gently covered", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"flesh", prompt:"How does flesh sit on your frame overall, independent of your current weight?", hint:"Flesh distribution",
-    help:"Think about the underlying pattern, not a number on a scale — someone can gain or lose weight and keep the same pattern.",
+  { id:"flesh", prompt:"Is your body more straight up-and-down, or more curved?", hint:"Straight or curved",
+    help:"Ignore your weight — this is the shape underneath, and it stays the same whether you are up or down a size.",
     options:[
-      { label:"Straight and taut, close to the bone, minimal curve", w:{dramatic:2} },
-      { label:"Solid and evenly distributed — an athletic build", w:{natural:2} },
-      { label:"Smooth and even, neither taut nor padded", w:{classic:2} },
-      { label:"Compact and tight, small in scale", w:{gamine:2} },
-      { label:"Soft and padded, with real curve", w:{romantic:2} },
+      { label:"Straight up and down, close to the bone", w:{dramatic:2} },
+      { label:"Solid and even all over — an athletic build", w:{natural:2} },
+      { label:"Smooth and even, neither taut nor soft", w:{classic:2} },
+      { label:"Compact and tight, small all over", w:{gamine:2} },
+      { label:"Soft, with real curve at the bust and hip", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"scale", prompt:"Which best describes your overall height and scale?", hint:"Overall scale",
-    help:"Think about how you read in a group photo — tall and long-limbed, or compact?",
+  { id:"vertical-line", prompt:"In a full-length photo, do you read long and drawn-out, or compact?", hint:"Vertical line",
+    help:"This is proportion, not inches. Someone 5'2\" with long limbs and a long neck can read long; someone 5'9\" with a long torso and short limbs can read compact. Your height is a clue, not the answer.",
     options:[
-      { label:"Tall, with long limbs and a lot of visible length", w:{dramatic:2} },
-      { label:"Tall-to-medium with a sturdy, broad-shouldered build", w:{natural:2, dramatic:1} },
-      { label:"Medium, evenly proportioned", w:{classic:2} },
-      { label:"Petite or compact", w:{gamine:2} },
-      { label:"Petite-to-medium with a soft, rounded overall shape", w:{romantic:2} },
+      { label:"Long and drawn-out — my limbs and neck take up a lot of the picture", w:{dramatic:2} },
+      { label:"Long, but broad and solid with it rather than slender", w:{natural:2, dramatic:1} },
+      { label:"In between — nothing about my proportions stands out either way", w:{classic:2} },
+      { label:"Compact — things sit close together, my limbs are short for my frame", w:{gamine:2} },
+      { label:"Compact and soft — short lines, with curve rather than angles", w:{romantic:2} },
+      SKIP_OPTION,
+    ]},
+  { id:"frame-scale", prompt:"Now set height aside. How big is your frame itself?", hint:"Frame scale",
+    help:"Shoulders and ribcage, not weight. Square on to a mirror: do you take up a lot of width for your size, or very little?",
+    options:[
+      { label:"Broad — I take up real width across the shoulders", w:{natural:2} },
+      { label:"Narrow, but the bones read strongly", w:{dramatic:2} },
+      { label:"Moderate — neither broad nor narrow", w:{classic:2} },
+      { label:"Small and neat, whatever my height", w:{gamine:2} },
+      { label:"Small, but rounded rather than angular", w:{romantic:2} },
       SKIP_OPTION,
     ]},
   { id:"jaw", prompt:"Look at your jawline in a mirror, hair pulled back. Which comes closest?", hint:"Jawline",
@@ -4241,16 +4251,6 @@ const BODY_QUESTIONS = [
       { label:"Round and soft, no hard corners", w:{romantic:2} },
       SKIP_OPTION,
     ]},
-  { id:"eyes", prompt:"What about your eyes — how do they read?", hint:"Eye shape",
-    help:"Look straight ahead in the mirror at the overall shape and intensity.",
-    options:[
-      { label:"Narrow and intense, a striking shape", w:{dramatic:2} },
-      { label:"Open and straightforward, no strong angle", w:{natural:2, classic:1} },
-      { label:"Evenly shaped and balanced", w:{classic:2} },
-      { label:"Bright with a lot of contrast — dark lash against light iris, or vice versa", w:{gamine:2} },
-      { label:"Large, round, and soft", w:{romantic:2} },
-      SKIP_OPTION,
-    ]},
   { id:"torso-line", prompt:"Think about your shoulder-to-waist line. Which comes closest?", hint:"Torso line",
     help:"Waist definition here means how much your waist narrows in from your ribs and hips, not how you dress it.",
     options:[
@@ -4259,26 +4259,6 @@ const BODY_QUESTIONS = [
       { label:"Shoulders and waist in genuine balance, moderate definition", w:{classic:2} },
       { label:"Narrow shoulders, short torso, small defined waist", w:{gamine:2} },
       { label:"Sloped shoulders with a well-defined, curved waist", w:{romantic:2} },
-      SKIP_OPTION,
-    ]},
-  { id:"hands", prompt:"Look at your hands. Which comes closest?", hint:"Hands",
-    help:"Think about the overall shape, not your nails or rings.",
-    options:[
-      { label:"Long, narrow, angular fingers", w:{dramatic:2} },
-      { label:"Broad, capable-looking hands", w:{natural:2} },
-      { label:"Even, moderate-sized hands", w:{classic:2} },
-      { label:"Small, neat hands", w:{gamine:2} },
-      { label:"Soft, rounded hands with tapered fingers", w:{romantic:2} },
-      SKIP_OPTION,
-    ]},
-  { id:"hair", prompt:"What's your hair's natural texture, before any styling?", hint:"Hair texture",
-    help:"Think about how it dries on its own, with no product or heat.",
-    options:[
-      { label:"Thick and coarse, a lot of volume", w:{natural:2, dramatic:1} },
-      { label:"Sleek and straight, holds a clean line", w:{dramatic:1, classic:1} },
-      { label:"Wavy or curly with a lot of body", w:{romantic:2} },
-      { label:"Fine and easy to tousle, low-maintenance", w:{gamine:2} },
-      { label:"Smooth and even, no strong texture either way", w:{classic:2} },
       SKIP_OPTION,
     ]},
   { id:"presence", prompt:"What word do new acquaintances tend to use for you?", hint:"First impression",
@@ -4316,14 +4296,6 @@ const MOD_QUESTIONS = [
       { label:"Neither — it just gets more of exactly what it already is", mod:0 },
       MOD_SKIP_OPTION,
     ]},
-  { id:"energy", prompt:"Which sounds more like your natural energy?", hint:"Natural energy",
-    help:"Think about your resting state, not how you act on a big night out.",
-    options:[
-      { label:"Bold, sharp-edged, a little larger than life", mod:1 },
-      { label:"Soft, easy, warm and approachable", mod:-1 },
-      { label:"Steady and even — neither particularly sharp nor especially soft", mod:0 },
-      MOD_SKIP_OPTION,
-    ]},
   { id:"dressed-up", prompt:"When you get dressed up for something important, what actually changes?", hint:"Dressing up",
     help:"Compare it to your everyday version of the same silhouette.",
     options:[
@@ -4349,7 +4321,60 @@ function computeModScore(answers){
 /* STYLE_LANGUAGE_QUESTIONS score against the open STYLE_WORDS vocabulary
    above — not a short fixed list of "categories." The result is however
    many words genuinely fit (often 3-5), not a forced single label. */
+/* The three questions the quiz now opens with.
+ *
+ *  105 people started the quiz in the 28 days to 12 Dec and 29 finished
+ *  it. The thirteen body questions came first, and they are the hard
+ *  part: they ask somebody to judge their own wrists, jaw and flesh
+ *  before the product has given them anything at all.
+ *
+ *  These three come first instead. They are easy, they are about an
+ *  outfit somebody already owns and already loves, and three taps later
+ *  the screen can hand back words for why it works. That is the whole
+ *  point -- somebody who leaves after question three still leaves with
+ *  language they did not have, which is worth more than a type they
+ *  never reached.
+ *
+ *  They score into the same STYLE_WORDS vocabulary as the twelve that
+ *  follow, so the blend is computed over whatever has been answered and
+ *  the deeper part simply sharpens it. */
+const STYLE_OPENER_COUNT = 3;
+
 const STYLE_LANGUAGE_QUESTIONS = [
+  { id:"best-outfit-what", prompt:"Think of the outfit you feel best in. What's doing the most work?", hint:"Your best outfit",
+    help:"The one you reach for when you need to feel like yourself. Not the most expensive or the most flattering \u2014 the one that makes you stand differently.",
+    options:[
+      { label:"The fit \u2014 it sits exactly right on me", w:{tailored:2, polished:1} },
+      { label:"The ease \u2014 I can move and then forget I'm wearing it", w:{relaxed:2, comfortable:1} },
+      { label:"The shape \u2014 it has a real silhouette", w:{structured:2, bold:1} },
+      { label:"The fabric \u2014 how it feels and how it moves", w:{flowy:2, romantic:1} },
+      { label:"The colour \u2014 it does something for my face", w:{colorful:2, bold:1} },
+      { label:"The simplicity \u2014 there's nothing extra on it", w:{minimalist:2, understated:1} },
+      { label:"One detail I love", w:{statement:2, eclectic:1} },
+      SKIP_OPTION,
+    ]},
+  { id:"best-outfit-feel", prompt:"And how do you feel when you're wearing it?", hint:"How it feels",
+    help:"There's no better or worse answer here \u2014 these are just different things to want from clothes.",
+    options:[
+      { label:"Pulled together", w:{polished:2, sophisticated:1} },
+      { label:"Powerful", w:{bold:2, structured:1} },
+      { label:"Completely at ease", w:{effortless:2, comfortable:1} },
+      { label:"Pretty", w:{feminine:2, romantic:1} },
+      { label:"Like myself, and a little unexpected", w:{eclectic:2, playful:1} },
+      { label:"Quietly right \u2014 nobody needs to comment on it", w:{understated:2, minimalist:1} },
+      SKIP_OPTION,
+    ]},
+  { id:"best-outfit-ruin", prompt:"What would ruin it?", hint:"What spoils it",
+    help:"Often the fastest way to name a taste is to name what it is not.",
+    options:[
+      { label:"If it were fussy or over-decorated", w:{minimalist:2, understated:1} },
+      { label:"If it were stiff, or I couldn't move", w:{relaxed:2, effortless:1} },
+      { label:"If it were shapeless", w:{structured:2, tailored:1} },
+      { label:"If it were loud", w:{understated:2, sophisticated:1} },
+      { label:"If it were boring", w:{statement:2, bold:1} },
+      { label:"If it were harsh or hard-edged", w:{romantic:2, feminine:1} },
+      SKIP_OPTION,
+    ]},
   { id:"weekend-outfit", prompt:"On a day with zero plans, what do you actually put on?", hint:"Weekend go-to",
     options:[
       { label:"Soft leggings or joggers and something oversized", w:{comfortable:2, relaxed:1} },
@@ -7828,8 +7853,8 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
   // Arriving from the landing page's "Take the free quiz" with nothing saved
   // means the person has already said yes to taking it — a second intro
   // screen in front of question 1 is just a tap that loses people.
-  const initialStage = hasAnyResult ? "result" : (autoStart ? "quiz" : "intro");
-  const [stage, setStage] = useState(initialStage); // intro | quiz | photo | style-intro | style-quiz | result
+  const initialStage = hasAnyResult ? "result" : (autoStart ? "opener" : "intro");
+  const [stage, setStage] = useState(initialStage); // intro | opener | words | quiz | photo | style-intro | style-quiz | result
   const [bodyAnswers, setBodyAnswers] = useState({});
   const [modAnswers, setModAnswers] = useState({});
   const [qIndex, setQIndex] = useState(0);
@@ -7961,19 +7986,31 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
     haptic("light");
     const next = { ...styleAnswers, [qId]: idx };
     setStyleAnswers(next);
-    if(styleQIndex < STYLE_LANGUAGE_QUESTIONS.length - 1){
+    // The opener stops at its own last question and hands back words.
+    // The deeper part runs to the end of the bank and finishes the quiz.
+    const inOpener = stage === "opener";
+    const lastIdx = inOpener ? STYLE_OPENER_COUNT - 1 : STYLE_LANGUAGE_QUESTIONS.length - 1;
+    if(styleQIndex < lastIdx){
       setTimeout(() => setStyleQIndex(styleQIndex + 1), 180);
     } else {
       const b = computeBlend(next, STYLE_LANGUAGE_QUESTIONS, STYLE_WORDS, genderLean);
       setStyleQuizBlend(b);
       onSaveStyle(b);
-      track("quiz_part2_complete", { type: (kibbeQuizResult && kibbeQuizResult.kibbeTypeId) || null });
-      finishQuiz(kibbeQuizResult, !!styleLanguageResult);
+      if(inOpener){
+        track("quiz_opener_complete", {});
+        setTimeout(() => setStage("words"), 180);
+      } else {
+        track("quiz_part2_complete", { type: (kibbeQuizResult && kibbeQuizResult.kibbeTypeId) || null });
+        finishQuiz(kibbeQuizResult, !!styleLanguageResult);
+      }
     }
   }
 
   function retakeStyle(){
-    setStyleAnswers({}); setStyleQIndex(0); setStage("style-intro");
+    // Keeps the three opener answers: they are the same bank, and making
+    // somebody re-answer what their favourite outfit is in order to reach
+    // the deeper questions is a tax for no reason.
+    setStyleQIndex(STYLE_OPENER_COUNT); setStage("style-intro");
   }
 
   if(stage === "intro"){
@@ -7981,7 +8018,7 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
       e("div", { className:"eyebrow" }, "Style Quiz"),
       e("h1", { className:"screen-title" }, "Find your type"),
       e("p", { className:"screen-lede", style:{ marginBottom:18 } },
-        "About two minutes: a few questions on your build, then a few on how you like to dress. Not sure on one? Skip it — a skip never tilts the result."),
+        "Three quick questions about an outfit you already love, and you'll have words for your style. Then ten on your build, if you want the shapes to match. Not sure on one? Skip it — a skip never tilts the result."),
       e("details", { style:{ marginBottom:22 } },
         e("summary", { className:"btn-text", style:{ padding:0, cursor:"pointer", listStyle:"none" } }, "How it works ▾"),
         e("div", { style:{ marginTop:12 } },
@@ -8010,7 +8047,7 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
           )
         )
       ),
-      e("button", { className:"btn btn-accent btn-block", onClick:()=>setStage("quiz") }, "Start the quiz", e("span", { className:"pill-time" }, "2 min")),
+      e("button", { className:"btn btn-accent btn-block", onClick:()=>setStage("opener") }, "Start the quiz", e("span", { className:"pill-time" }, "2 min")),
       (kibbeQuizResult || styleQuizBlend) ? e("button", { className:"btn btn-ghost btn-block", style:{ marginTop:10 }, onClick:()=>(setStage("result"), maybeAskForReview("result")) }, "See my last result") : null
     );
   }
@@ -8058,12 +8095,66 @@ function StyleQuizScreen({ kibbeResult, styleLanguageResult, onSaveKibbe, onSave
     );
   }
 
+  // The opener: the same renderer as the deeper style questions, stopped
+  // at STYLE_OPENER_COUNT. Counts out of three, not out of fifteen -- the
+  // whole point is that it is visibly short.
+  if(stage === "opener"){
+    const q = STYLE_LANGUAGE_QUESTIONS[styleQIndex];
+    return e("div", null,
+      e("div", { className:"progress-track" }, e("div", { className:"progress-fill", style:{ width:((styleQIndex+1)/STYLE_OPENER_COUNT*100)+"%" } })),
+      e("div", { className:"kicker-num", style:{ marginBottom:6 } }, (styleQIndex+1) + " of " + STYLE_OPENER_COUNT),
+      e("div", { className:"eyebrow" }, q.hint),
+      e("h2", { className:"screen-title", style:{ fontSize:23, marginBottom:6 } }, q.prompt),
+      q.help ? e("p", { className:"screen-lede", style:{ fontSize:14, marginBottom:14 } }, q.help) : null,
+      q.options.map((opt, idx) => isSkipOption(opt) ? null : e("button", {
+        key:idx,
+        className:"option-btn",
+        "aria-pressed": styleAnswers[q.id] === idx ? "true" : "false",
+        onClick: () => chooseStyle(q.id, idx)
+      }, optionLabel(opt, genderLean))),
+      q.options.map((opt, idx) => isSkipOption(opt) ? e("button", { key:"skip"+idx, type:"button", className:"skip-link", onClick: () => chooseStyle(q.id, idx) }, "Not sure \u2014 skip") : null),
+      styleQIndex > 0 ? e("button", { className:"btn-text", onClick:()=>setStyleQIndex(styleQIndex-1) }, "\u2190 Back") : null
+    );
+  }
+
+  // Three taps in, the screen owes somebody something. This is it: the
+  // words, and a sentence that uses them, so that whatever happens next
+  // they have language they did not arrive with.
+  if(stage === "words"){
+    const w = styleQuizBlend ? topWords(styleQuizBlend, STYLE_WORDS, 3) : [];
+    const names = w.map(x => x.name);
+    const list = names.length > 1
+      ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+      : (names[0] || "");
+    return e("div", null,
+      e("div", { className:"result-hero", style:{ "--hero":"var(--accent)" } },
+        e("div", { className:"eyebrow" }, "Your style words, so far"),
+        e("h1", null, names.join(" \u00b7 ")),
+        e("p", null, "Three answers in, and that is already a vocabulary.")
+      ),
+      e("div", { className:"card", style:{ marginTop:18 } },
+        e("p", { style:{ fontSize:15, lineHeight:1.65, marginBottom:12 } },
+          list ? ("You are drawn to clothes that read " + list + ". That is a sentence you can use in a shop, or say to somebody helping you \u2014 which is more than most people can do.")
+               : "Answer a couple of those and we can name what you are drawn to."),
+        e("p", { style:{ fontSize:14, lineHeight:1.6, margin:0, color:"var(--ink-soft)" } },
+          "What it does not tell you yet is which shapes do that for your frame. Two people who both want \u201ceasy\u201d need different clothes to get there. That is the next part.")
+      ),
+      e("button", { className:"btn btn-accent btn-block", style:{ marginTop:18 },
+        onClick: () => { track("quiz_body_start", { from:"words" }); setStage("quiz"); } },
+        "Find the shapes that suit me", e("span", { className:"pill-time" }, "10 questions")),
+      e("button", { className:"btn btn-ghost btn-block", style:{ marginTop:10 }, onClick: goToResult },
+        "Stop here, keep my words"),
+      e("p", { className:"footnote", style:{ marginTop:12 } },
+        "Nothing is lost either way \u2014 the body questions are there whenever you want them.")
+    );
+  }
+
   if(stage === "style-intro"){
     return e("div", null,
       e("div", { className:"eyebrow" }, "Style language"),
-      e("h1", { className:"screen-title" }, "Now, how you like to dress"),
+      e("h1", { className:"screen-title" }, "Sharpen your style words"),
       e("p", { className:"screen-lede", style:{ marginBottom:18 } },
-        "Twelve quick ones on silhouette, color, fabric and mood. You'll get the handful of words that actually fit you — not a box."),
+        "Twelve more on silhouette, color, fabric and mood. They sharpen the words you already have rather than replacing them."),
       e("div", { className:"field", style:{ marginBottom:20 } },
         e("label", null, "Shopping for"),
         e("div", { style:{ display:"flex", gap:8, flexWrap:"wrap", marginTop:8 } },
