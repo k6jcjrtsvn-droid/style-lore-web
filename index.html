@@ -860,6 +860,12 @@
 /* Smaller than a tab-chip: a dozen of these have to fit above the fold
    with the button, or the card reads as a wall and nobody reaches it. */
 .seed-chip{ font-size:13px; padding:7px 12px; }
+/* Style-ME's two reads on one photo. Equal halves so neither looks like
+   the afterthought, and they stack on a very narrow phone rather than
+   squeezing two labels into 150px each. */
+.check-actions{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.check-actions .btn{ width:100%; }
+@media (max-width:340px){ .check-actions{ grid-template-columns:1fr; } }
 .toast{ position:fixed; left:16px; right:16px; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:60; background:var(--ink); color:#fff; padding:13px 16px; border-radius:var(--radius-m); font-size:13.5px; line-height:1.45; box-shadow:0 10px 30px -10px rgba(0,0,0,.4); }
   /* ---- the figure ------------------------------------------------- */
   .style-figure{ display:block; max-width:100%; height:auto; }
@@ -9819,20 +9825,21 @@ function CheckerScreen({ blend, styleWordBlend, kibbeTypeName, topStyleWords, vi
   const [showAiConsent, setShowAiConsent] = useState(false);
   const [afterConsent, setAfterConsent] = useState(null); // "read" | "ask"
   const hasFreeRead = !isPremium && (freeAiReadsLeft || 0) > 0;
-  const [description, setDescription] = useState("");
-  const [checked, setChecked] = useState(null);
   const profile = { kibbeBlend: blend, styleWordBlend, kibbeTypeName, topStyleWords };
 
-  // Photo checker — a separate, independent flow from the text checker
-  // above: its own state, its own button, its own result area. Deliberately
-  // does not touch `description`/`checked` or runCheck() at all, so this
-  // addition can't interfere with the existing on-device text checker,
-  // which keeps working exactly as it always has (with or without a
-  // network connection, with or without an AI key configured).
-  //
-  // The photo path is on-device too now (see GarmentOnDeviceAnalyzer +
-  // photoStyleVerdict above) — it no longer calls out to Anthropic's API,
-  // so there's no "unavailable, no key configured" state to show anymore.
+  /* The photo is the only way in now.
+   *
+   *  There used to be a 200-character "Describe the item" textarea above
+   *  this, with its own button and its own result card, feeding
+   *  styleCheckVerdict() directly. It was removed on 2026-12-13: two ways
+   *  to ask one question, at the top of the screen, before the thing most
+   *  people opened Style-ME for (Lorey) was even visible. A photo is less
+   *  work than a description and tells us more, and styleCheckVerdict()
+   *  is still what grades the closet, outfits and item detail -- only this
+   *  screen's text entry is gone.
+   *
+   *  Old history rows of kind:"text" still render in HistoryList; nothing
+   *  writes new ones. */
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoHiRes, setPhotoHiRes] = useState(null);
   const [photoBlob, setPhotoBlob] = useState(null);
@@ -9894,15 +9901,17 @@ function CheckerScreen({ blend, styleWordBlend, kibbeTypeName, topStyleWords, vi
   const [aiAskBusy, setAiAskBusy] = useState(false);
   const [aiAskError, setAiAskError] = useState(null);
 
+  // Both reads run off the same photo, and they differ on the one thing
+  // people care about -- whether it leaves the phone -- plus what it costs.
+  // Said once, under the buttons, rather than crammed into a half-width label.
+  const loreyNote = "Lorey goes deeper — the cut, the colour, the fit, and what to change"
+    + (!visitorId ? " — and needs a free account, with your first read on us."
+       : isPremium ? "."
+       : hasFreeRead ? ", free for your first read."
+       : " — that one's Premium.");
+
   const [historyVersion, setHistoryVersion] = useState(0);
   function remember(entry){ pushHistory(entry); setHistoryVersion(v => v + 1); }
-  function runCheck(){
-    if (!description.trim()) return;
-    const v = styleCheckVerdict(description.trim(), profile);
-    setChecked(v);
-    if (v && v.score !== null) remember({ kind:"text", input: description.trim(), headline: v.headline, detail: v.detail || "", score: v.score, verdictPill: v.verdictPill });
-  }
-
   function pickCheckerPhoto(ev){
     const file = ev.target.files && ev.target.files[0];
     // Clear the input's value straight away. A file input does not fire
@@ -10079,110 +10088,30 @@ function CheckerScreen({ blend, styleWordBlend, kibbeTypeName, topStyleWords, vi
     e("h1", { className:"screen-title" }, kibbeTypeName ? "Style-ME · " + kibbeTypeName : "Style-ME"),
     e("p", { className:"screen-lede", style:{ marginBottom:20 } },
       kibbeTypeName
-        ? `Thinking about buying something? Describe it or snap it and get a verdict against your ${kibbeTypeName} lines${topStyleWords && topStyleWords.length ? " and your style words (" + topStyleWords.slice(0, 3).join(", ") + ")" : ""}.`
-        : "Thinking about buying something? Describe it or snap it and get a verdict against your type."
+        ? `Snap the piece, or you wearing it, and get a verdict against your ${kibbeTypeName} lines.`
+        : "Snap the piece, or you wearing it, and get a verdict against your type."
     ),
     !blend ? e("div", { className:"card", style:{ marginBottom:16, padding:14, display:"flex", alignItems:"center", justifyContent:"space-between", gap:12 } },
       e("span", { style:{ fontSize:13.5 } }, "Style-ME needs your type first — the quiz takes about two minutes."),
       e("button", { className:"btn btn-accent btn-sm", onClick: () => (window.__loreGoTo ? window.__loreGoTo("quiz") : null) }, "Take it")
     ) : null,
 
-    e("div", { className:"field" },
-      e("label", { htmlFor:"checker-desc" }, "Describe the item"),
-      e("textarea", { id:"checker-desc", value:description, maxLength:200,
-        placeholder: getWardrobe() === "men" ? "e.g. black leather biker jacket, or a navy wool overshirt" : "e.g. black leather biker jacket, or a silk slip dress with lace trim",
-        onChange: ev=>setDescription(ev.target.value) })
-    ),
-    e("button", { className:"btn btn-accent btn-block", disabled:!description.trim(), onClick:runCheck, style:{ marginBottom:20 } }, "Check fit"),
-
-    checked ? e("div", { className:"card", style:{ padding:16, marginBottom:16 } },
-      e("div", { style:{ display:"flex", alignItems:"center", gap:10, marginBottom:8 } },
-        checked.score !== null ? e(VerdictPill, { verdict: checked.verdictPill }) : null,
-        checked.score !== null ? e("span", { className:"mono", style:{ fontSize:13, color:"var(--ink-soft)" } }, checked.score + "%") : null
-      ),
-      e("div", { style:{ fontSize:15, fontWeight:600, marginBottom:6 } }, checked.headline),
-      checked.detail ? e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:0 } }, checked.detail) : null,
-      checked.axisNotes.length > 0 ? e("div", { style:{ marginTop:10, display:"flex", flexDirection:"column", gap:6 } },
-        checked.axisNotes.map(n => e("div", { key:n.axis, style:{ fontSize:13, color: n.aligned ? "var(--ink-soft)" : "var(--ink)" } },
-          (n.aligned ? "Match — " : "Note — ") + "reads " + n.itemReads + (n.typeWants ? "; your type leans toward " + n.typeWants : "") + "."
-        ))
-      ) : null,
-      checked.personalWords && checked.personalWords.length
-        ? e("p", { style:{ fontSize:13, color:"var(--accent)", marginTop:10, marginBottom:0 } },
-            (checked.personalWords.length === 1 ? "That's also one of " : "Those are also among ") + "your own style-quiz words: " + checked.personalWords.join(", ") + " — right in your language."
-          )
-        : null
-    ) : null,
-
-    checked && checked.axisNotes ? e(ShopTheGap, { labels: checked.axisNotes.filter(n => !n.aligned && n.typeWants).map(n => n.typeWants) }) : null,
-
-    e("hr", { className:"rule", style:{ margin:"28px 0" } }),
-
-    e("div", { className:"eyebrow" }, "Or show it a photo"),
-    e("h2", { className:"screen-title", style:{ fontSize:20 } }, "Photo check"),
-    e("p", { className:"screen-lede", style:{ marginBottom:16 } },
-      "A photo of the piece, or of you wearing it. It's read right on your phone — the photo never leaves your device."
-    ),
-
-    e("div", { className:"photo-frame", style:{ aspectRatio:"4/3", marginBottom:12 } },
-      photoPreview ? e("img", { src:photoPreview, alt:"Preview of the photo you selected" })
-        : e("label", { className:"photo-frame-label", htmlFor:"checker-photo-input", onClick: ev => pickWithNativeCamera(ev, pickCheckerPhoto) }, Icon("shirt"), e("span", null, "Add a photo"))
-    ),
-    e("input", { id:"checker-photo-input", type:"file", accept:"image/jpeg,image/png,image/webp,image/gif", className:"visually-hidden", onChange:pickCheckerPhoto }),
-    e("p", { className:"trust-line", style:{ marginTop:-4, marginBottom:12 } }, Icon("lock"), "Your photo never leaves your phone."),
-
-    // Once a photo is in the frame the frame itself is an <img>, so the
-    // label that opens the picker is gone with it. Without this there is no
-    // way to a second photo except leaving the tab and coming back, which
-    // unmounts the screen and silently throws the result away.
-    photoPreview ? e("label", {
-      className:"btn btn-ghost btn-block", style:{ marginBottom:12, cursor:"pointer" },
-      htmlFor:"checker-photo-input",
-      onClick: ev => pickWithNativeCamera(ev, pickCheckerPhoto)
-    }, "Use a different photo") : null,
-
-    e("button", {
-      className:"btn btn-accent btn-block", style:{ marginBottom:16 },
-      disabled: !photoBlob || photoBusy,
-      onClick: runPhotoCheck
-    }, photoBusy ? "Checking…" : "Check photo"),
-
-    photoError ? e(Banner, { kind:"error" }, photoError) : null,
-
-    photoResult ? e("div", { className:"card", style:{ padding:16, marginBottom:16 } },
-      e("div", { style:{ display:"flex", alignItems:"center", gap:10, marginBottom:8 } },
-        photoResult.score !== null ? e(VerdictPill, { verdict: photoResult.verdictPill }) : null,
-        photoResult.score !== null ? e("span", { className:"mono", style:{ fontSize:13, color:"var(--ink-soft)" } }, photoResult.score + "%") : null
-      ),
-      e("div", { style:{ fontSize:15, fontWeight:600, marginBottom:6 } }, photoResult.headline),
-      photoResult.detail ? e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:0 } }, photoResult.detail) : null,
-      photoResult.axisNotes && photoResult.axisNotes.length > 0 ? e("div", { style:{ marginTop:10, display:"flex", flexDirection:"column", gap:6 } },
-        photoResult.axisNotes.map(n => e("div", { key:n.axis, style:{ fontSize:13, color: n.aligned ? "var(--ink-soft)" : "var(--ink)" } },
-          (n.aligned ? "Match — " : "Note — ") + "reads " + n.itemReads + (n.typeWants ? "; your type leans toward " + n.typeWants : "") + "."
-        ))
-      ) : null,
-      askCommunityBlock
-    ) : null,
-
-    photoResult && photoResult.axisNotes ? e(ShopTheGap, { labels: photoResult.axisNotes.filter(n => !n.aligned && n.typeWants).map(n => n.typeWants) }) : null,
-
-    // The AI Stylist lives right under the free photo read, as the natural
-    // "want more?" next step — not as a separate section three screens
-    // down. Sold on what the person gets, not on how it's built.
-    // Always visible — with no photo yet, the button doubles as the photo
-    // picker so nobody has to discover that a photo unlocks it.
+    /* One card: Lorey, the photo, and the two things you can do with it.
+     *
+     *  This screen used to open with a 200-character textarea, then a rule,
+     *  then a photo section, then Lorey three scrolls down. Three ways in
+     *  for one question, and the stylist — the thing people actually came
+     *  for — was the last thing they'd find. Lorey is now the top of the
+     *  page, the photo is hers, and both reads run off that one photo. */
     e("div", { className:"card", style:{ padding:16, marginBottom:16, borderColor:"var(--accent)" } },
       e("div", { className:"lorey-intro" },
         e("div", { style:{ flex:1, minWidth:0 } },
-          e("div", { className:"eyebrow", style:{ marginBottom:4 } }, isPremium ? "Lorey" : hasFreeRead ? "Lorey · your first read is free" : "Lorey · Premium"),
-          e("div", { style:{ fontSize:15, fontWeight:600, marginBottom:6 } }, photoBlob ? "Want Lorey's read on this photo?" : "Want Lorey's read on a photo?"),
+          e("div", { className:"eyebrow", style:{ marginBottom:4 } }, isPremium ? "Lorey" : hasFreeRead ? "Lorey · your first read is free" : "Lorey"),
+          e("div", { style:{ fontSize:15, fontWeight:600, marginBottom:6 } }, "Show me what you're looking at"),
           // Said once, here, where she is introduced. Nowhere else — a
           // product that keeps re-explaining its own mascot's name sounds
           // unsure of it.
           e("p", { className:"footnote", style:{ margin:"0 0 8px" } }, "Lorey (LOR-ee) is the Style-LORE stylist."),
-          // Her voice and your microphone live next to her face, which is
-          // where someone looks for them. They used to sit inside the
-          // Premium ask row behind a photo, which is to say nowhere.
           e("div", { className:"lorey-controls" },
             e(LoreySpeaker, null),
             canTalkToHer
@@ -10198,124 +10127,180 @@ function CheckerScreen({ blend, styleWordBlend, kibbeTypeName, topStyleWords, vi
           )
         )
       ),
-      e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:12 } },
-        (visitorId ? "" : "Create a free account and your first read is on us. ") +
-        "Specific feedback on the cut, the color and the fit — and what to change if it's not working. " +
-        (photoBlob ? "Uses the photo above; this is the one feature that sends it off your phone, to get the read." : "Add a photo of the piece, or of you wearing it — this is the one feature that sends it off your phone, to get the read.")),
-      !photoBlob
-        ? e("label", { className:"btn btn-accent btn-block", htmlFor:"checker-photo-input", style:{ cursor:"pointer" }, onClick: ev => pickWithNativeCamera(ev, pickCheckerPhoto) },
-            isPremium ? "Add a photo for Lorey" : hasFreeRead && visitorId ? "Add a photo — your first read is free" : "Add a photo to get started")
-        : e("button", {
-            className:"btn btn-accent btn-block",
-            disabled: aiBusy,
-            onClick: () => runAiStylist()
-          }, aiBusy ? "Reading your photo…" : !visitorId ? "Sign in for a free read" : isPremium ? "Ask Lorey" : hasFreeRead ? "Try it free — one read on us" : "Unlock Lorey"),
-      !photoBlob && !isPremium ? e("button", { className:"btn-text", style:{ marginTop:8, padding:0, fontSize:12.5 }, onClick:()=>onUpgrade("checker") }, "See what Premium includes") : null,
-      aiError ? e("div", { style:{ marginTop:10 } }, e(Banner, { kind:"error" }, aiError)) : null,
-      aiResult ? e("div", { style:{ marginTop:14, paddingTop:14, borderTop:"1px solid var(--line-soft)" } },
-        // What it thinks it is looking at, before any verdict — because the
-        // verdict is only worth as much as this line is right, and the
-        // person is the one who knows. Shown first for that reason.
-        aiResult.item ? e("div", { style:{ marginBottom:12, padding:"10px 12px", borderRadius:10, background:"var(--paper-raised)", border:"1px solid var(--line-soft)" } },
-          e("div", { className:"eyebrow", style:{ marginBottom:3 } },
-            aiResult.corrected ? "Reading this as (your words)"
-              : aiResult.confidence === "low" ? "Not certain, but I think this is"
-              : aiResult.confidence === "medium" ? "I'm reading this as" : "Reading this as"),
-          e("div", { style:{ fontSize:13.5, fontWeight:500, lineHeight:1.45 } }, aiResult.item),
-          aiCorrectDraft === null
-            ? e("button", {
-                className:"btn-text",
-                style:{ padding:0, marginTop:7, fontSize:12.5 },
-                onClick: () => setAiCorrectDraft(aiResult.item || "")
-              }, aiResult.corrected ? "Fix it again" : "Not right? Tell me what it is")
-            : e("div", { style:{ marginTop:9 } },
-                e("div", { className:"field", style:{ marginBottom:0 } },
-                  e("input", {
-                    type:"text", value:aiCorrectDraft, maxLength:160,
-                    placeholder:"dark-wash skinny jeans, cream ribbed knit",
-                    "aria-label":"What the garments actually are",
-                    onChange: ev => setAiCorrectDraft(ev.target.value),
-                    onKeyDown: ev => { if(ev.key === "Enter"){ ev.preventDefault(); if(aiCorrectDraft.trim()) runAiStylist(aiCorrectDraft); } }
-                  })
-                ),
-                e("div", { style:{ display:"flex", gap:8, marginTop:9 } },
-                  e("button", {
-                    className:"btn btn-accent btn-sm",
-                    disabled: aiBusy || !aiCorrectDraft.trim(),
-                    onClick: () => runAiStylist(aiCorrectDraft)
-                  }, aiBusy ? "Reading again…" : "Read it again"),
-                  e("button", { className:"btn btn-ghost btn-sm", disabled: aiBusy, onClick: () => setAiCorrectDraft(null) }, "Cancel")
-                ),
-                e("p", { className:"footnote", style:{ marginTop:7, marginBottom:0 } },
-                  isPremium
-                    ? "Your words win — the read runs again against those pieces."
-                    : "Your words win. Reading it again is another stylist read.")
-              )
-        ) : null,
-        e("div", { style:{ display:"flex", alignItems:"center", gap:10, marginBottom:8 } },
-          e(VerdictPill, { verdict: aiResult.verdict === "mismatch" ? "avoid" : aiResult.verdict === "match" ? "match" : "neutral" })
-        ),
-        e("div", { style:{ fontSize:15, fontWeight:600, marginBottom:6 } }, aiResult.headline),
-        aiResult.detail ? e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom: aiResult.suggestion ? 10 : 0 } }, aiResult.detail) : null,
-        aiResult.suggestion ? e("p", { style:{ fontSize:13.5, color:"var(--accent)", marginBottom:0, fontWeight:500 } }, "✦ " + aiResult.suggestion) : null,
-        // Same offer as on the free verdict, but only once — someone who ran
-        // both reads should not see the block twice on one screen.
-        photoResult ? null : askCommunityBlock,
 
-        // Keep talking. A read is one opinion; the questions after it ("and
-        // the shoes?", "what if I tuck it?") are where a stylist earns their
-        // keep, and the answer is worthless if it cannot see the outfit —
-        // so the photo goes back up with each one, and is still never kept.
-        e("div", { style:{ marginTop:14, paddingTop:12, borderTop:"1px dashed var(--line-soft)" } },
-          aiThread.length
-            ? e("div", { style:{ display:"flex", flexDirection:"column", gap:9, marginBottom:11 } },
-                aiThread.map((t, i) => e("p", {
-                  key:i,
-                  style: t.role === "user"
-                    ? { fontSize:13.5, fontWeight:600, margin:0 }
-                    : { fontSize:13.5, lineHeight:1.5, color:"var(--ink-soft)", margin:0 }
-                }, t.role === "user" ? "You: " + t.text : t.text))
-              )
-            : null,
-          isPremium
-            ? e("div", null,
-                e("div", { className:"field", style:{ marginBottom:0 } },
-                  e("input", {
-                    ref: askInputRef,
-                    type:"text", value:aiAskDraft, maxLength:400,
-                    placeholder: aiThread.length ? "Ask Lorey another…" : "Ask Lorey about this photo…",
-                    "aria-label":"Ask Lorey about this photo",
-                    onChange: ev => setAiAskDraft(ev.target.value),
-                    // She looks at you while you are typing to her, and back
-                    // to resting when you stop. That one detail is most of
-                    // the difference between a picture and someone paying
-                    // attention.
-                    onFocus: () => setLoreyListening(true),
-                    onBlur: () => setLoreyListening(false),
-                    onKeyDown: ev => { if(ev.key === "Enter"){ ev.preventDefault(); askStylist(); } }
-                  })
-                ),
-                e("div", { style:{ display:"flex", alignItems:"center", gap:10, marginTop:8, flexWrap:"wrap" } },
-                  e("button", { className:"btn btn-ghost btn-sm", disabled: aiAskBusy || !aiAskDraft.trim(), onClick: () => askStylist() }, aiAskBusy ? "Asking…" : "Ask"),
-                ),
-                e("div", { className:"footnote", style:{ marginTop:6 } },
-                  LoreyVoice.canListen()
-                    ? "Your photo is sent again to answer it, and still never stored. The microphone is only open while you hold the button, and the words are turned into text on this device."
-                    : "Your photo is sent again to answer it, and still never stored."),
-                aiAskError ? e("div", { style:{ marginTop:9 } }, e(Banner, { kind:"error" }, aiAskError)) : null
-              )
-            : e("button", {
-                className:"btn-text", style:{ padding:0, fontSize:12.5 },
-                onClick: () => (onUpgrade ? onUpgrade("checker") : null)
-              }, "Premium lets you ask the stylist about this photo")
-        )
-      ) : null
+      e("div", { className:"photo-frame", style:{ aspectRatio: photoPreview ? "4/3" : "16/9", marginBottom:10 } },
+        photoPreview ? e("img", { src:photoPreview, alt:"Preview of the photo you selected" })
+          : e("label", { className:"photo-frame-label", htmlFor:"checker-photo-input", "aria-label":"Add a photo", onClick: ev => pickWithNativeCamera(ev, pickCheckerPhoto) }, Icon("shirt"))
+      ),
+      e("input", { id:"checker-photo-input", type:"file", accept:"image/jpeg,image/png,image/webp,image/gif", className:"visually-hidden", onChange:pickCheckerPhoto }),
+
+      // No photo, no choice to make: one button, which is the picker. The
+      // pair only appears once there is something to run them on, so
+      // neither of them is ever a dead control waiting on a photo.
+      !photoBlob
+        ? e("label", { className:"btn btn-accent btn-block", htmlFor:"checker-photo-input", style:{ cursor:"pointer" }, onClick: ev => pickWithNativeCamera(ev, pickCheckerPhoto) }, "Add a photo")
+        : e(React.Fragment, null,
+            e("div", { className:"check-actions" },
+              e("button", { className:"btn btn-accent", disabled: photoBusy, onClick: runPhotoCheck },
+                photoBusy ? "Checking…" : "Check fit"),
+              e("button", { className:"btn btn-ghost", disabled: aiBusy, onClick: () => runAiStylist() },
+                aiBusy ? "Reading…" : "Ask Lorey")
+            ),
+            // Once the frame holds an <img> the label that opens the picker
+            // is gone with it. Without this there is no way to a second
+            // photo except leaving the tab and coming back, which unmounts
+            // the screen and silently throws the result away.
+            e("label", {
+              className:"btn-text", style:{ display:"inline-block", marginTop:10, padding:0, fontSize:12.5, cursor:"pointer" },
+              htmlFor:"checker-photo-input",
+              onClick: ev => pickWithNativeCamera(ev, pickCheckerPhoto)
+            }, "Use a different photo")
+          ),
+
+      // What each button costs you, in one line, instead of in the labels —
+      // a half-width button cannot hold "Try it free, one read on us", and
+      // the two reads differ on the one thing people care about: whether
+      // the photo leaves the phone.
+      e("p", { className:"footnote", style:{ marginTop:10, marginBottom:0 } },
+        Icon("lock"),
+        " Check fit is instant and never leaves your phone. ",
+        loreyNote),
+      !photoBlob && !isPremium ? e("button", { className:"btn-text", style:{ marginTop:8, padding:0, fontSize:12.5 }, onClick:()=>onUpgrade("checker") }, "See what Premium includes") : null,
+      photoError ? e("div", { style:{ marginTop:10 } }, e(Banner, { kind:"error" }, photoError)) : null,
+      aiError ? e("div", { style:{ marginTop:10 } }, e(Banner, { kind:"error" }, aiError)) : null
     ),
+
+    photoResult ? e("div", { className:"card", style:{ padding:16, marginBottom:16 } },
+      e("div", { style:{ display:"flex", alignItems:"center", gap:10, marginBottom:8 } },
+        photoResult.score !== null ? e(VerdictPill, { verdict: photoResult.verdictPill }) : null,
+        photoResult.score !== null ? e("span", { className:"mono", style:{ fontSize:13, color:"var(--ink-soft)" } }, photoResult.score + "%") : null
+      ),
+      e("div", { style:{ fontSize:15, fontWeight:600, marginBottom:6 } }, photoResult.headline),
+      photoResult.detail ? e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom:0 } }, photoResult.detail) : null,
+      photoResult.axisNotes && photoResult.axisNotes.length > 0 ? e("div", { style:{ marginTop:10, display:"flex", flexDirection:"column", gap:6 } },
+        photoResult.axisNotes.map(n => e("div", { key:n.axis, style:{ fontSize:13, color: n.aligned ? "var(--ink-soft)" : "var(--ink)" } },
+          // On an aligned axis the "your type leans toward" clause is
+          // dropped. itemReads and typeWants are each snapped to a
+          // high/low label at 0.5, but `aligned` is a distance (< 0.35),
+          // so an item at 0.48 against an ideal of 0.62 is a match and
+          // still printed "Match — reads soft & relaxed; your type leans
+          // toward crisp & structured." Two labels straddling the
+          // midpoint by a hair is noise, and it read as a contradiction
+          // on the app's most-scrutinised line.
+          n.aligned
+            ? "Match — reads " + n.itemReads + "."
+            : "Note — reads " + n.itemReads + (n.typeWants ? "; your type leans toward " + n.typeWants : "") + "."
+        ))
+      ) : null,
+      askCommunityBlock
+    ) : null,
+
+    photoResult && photoResult.axisNotes ? e(ShopTheGap, { labels: photoResult.axisNotes.filter(n => !n.aligned && n.typeWants).map(n => n.typeWants) }) : null,
+
+    aiResult ? e("div", { className:"card", style:{ padding:16, marginBottom:16, borderColor:"var(--accent)" } },
+      e("div", { className:"eyebrow", style:{ marginBottom:8 } }, "Lorey's read"),
+      // What she thinks she is looking at, before any verdict — because the
+      // verdict is only worth as much as this line is right, and the person
+      // is the one who knows. Shown first for that reason.
+      aiResult.item ? e("div", { style:{ marginBottom:12, padding:"10px 12px", borderRadius:10, background:"var(--paper-raised)", border:"1px solid var(--line-soft)" } },
+        e("div", { className:"eyebrow", style:{ marginBottom:3 } },
+          aiResult.corrected ? "Reading this as (your words)"
+            : aiResult.confidence === "low" ? "Not certain, but I think this is"
+            : aiResult.confidence === "medium" ? "I'm reading this as" : "Reading this as"),
+        e("div", { style:{ fontSize:13.5, fontWeight:500, lineHeight:1.45 } }, aiResult.item),
+        aiCorrectDraft === null
+          ? e("button", {
+              className:"btn-text",
+              style:{ padding:0, marginTop:7, fontSize:12.5 },
+              onClick: () => setAiCorrectDraft(aiResult.item || "")
+            }, aiResult.corrected ? "Fix it again" : "Not right? Tell me what it is")
+          : e("div", { style:{ marginTop:9 } },
+              e("div", { className:"field", style:{ marginBottom:0 } },
+                e("input", {
+                  type:"text", value:aiCorrectDraft, maxLength:160,
+                  placeholder:"dark-wash skinny jeans, cream ribbed knit",
+                  "aria-label":"What the garments actually are",
+                  onChange: ev => setAiCorrectDraft(ev.target.value),
+                  onKeyDown: ev => { if(ev.key === "Enter"){ ev.preventDefault(); if(aiCorrectDraft.trim()) runAiStylist(aiCorrectDraft); } }
+                })
+              ),
+              e("div", { style:{ display:"flex", gap:8, marginTop:9 } },
+                e("button", {
+                  className:"btn btn-accent btn-sm",
+                  disabled: aiBusy || !aiCorrectDraft.trim(),
+                  onClick: () => runAiStylist(aiCorrectDraft)
+                }, aiBusy ? "Reading again…" : "Read it again"),
+                e("button", { className:"btn btn-ghost btn-sm", disabled: aiBusy, onClick: () => setAiCorrectDraft(null) }, "Cancel")
+              ),
+              e("p", { className:"footnote", style:{ marginTop:7, marginBottom:0 } },
+                isPremium
+                  ? "Your words win — the read runs again against those pieces."
+                  : "Your words win. Reading it again is another stylist read.")
+            )
+      ) : null,
+      e("div", { style:{ display:"flex", alignItems:"center", gap:10, marginBottom:8 } },
+        e(VerdictPill, { verdict: aiResult.verdict === "mismatch" ? "avoid" : aiResult.verdict === "match" ? "match" : "neutral" })
+      ),
+      e("div", { style:{ fontSize:15, fontWeight:600, marginBottom:6 } }, aiResult.headline),
+      aiResult.detail ? e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", marginBottom: aiResult.suggestion ? 10 : 0 } }, aiResult.detail) : null,
+      aiResult.suggestion ? e("p", { style:{ fontSize:13.5, color:"var(--accent)", marginBottom:0, fontWeight:500 } }, "✦ " + aiResult.suggestion) : null,
+      // Same offer as on the free verdict, but only once — someone who ran
+      // both reads should not see the block twice on one screen.
+      photoResult ? null : askCommunityBlock,
+
+      // Keep talking. A read is one opinion; the questions after it ("and
+      // the shoes?", "what if I tuck it?") are where a stylist earns their
+      // keep, and the answer is worthless if it cannot see the outfit —
+      // so the photo goes back up with each one, and is still never kept.
+      e("div", { style:{ marginTop:14, paddingTop:12, borderTop:"1px dashed var(--line-soft)" } },
+        aiThread.length
+          ? e("div", { style:{ display:"flex", flexDirection:"column", gap:9, marginBottom:11 } },
+              aiThread.map((t, i) => e("p", {
+                key:i,
+                style: t.role === "user"
+                  ? { fontSize:13.5, fontWeight:600, margin:0 }
+                  : { fontSize:13.5, lineHeight:1.5, color:"var(--ink-soft)", margin:0 }
+              }, t.role === "user" ? "You: " + t.text : t.text))
+            )
+          : null,
+        isPremium
+          ? e("div", null,
+              e("div", { className:"field", style:{ marginBottom:0 } },
+                e("input", {
+                  ref: askInputRef,
+                  type:"text", value:aiAskDraft, maxLength:400,
+                  placeholder: aiThread.length ? "Ask Lorey another…" : "Ask Lorey about this photo…",
+                  "aria-label":"Ask Lorey about this photo",
+                  onChange: ev => setAiAskDraft(ev.target.value),
+                  // She looks at you while you are typing to her, and back
+                  // to resting when you stop. That one detail is most of
+                  // the difference between a picture and someone paying
+                  // attention.
+                  onFocus: () => setLoreyListening(true),
+                  onBlur: () => setLoreyListening(false),
+                  onKeyDown: ev => { if(ev.key === "Enter"){ ev.preventDefault(); askStylist(); } }
+                })
+              ),
+              e("div", { style:{ display:"flex", alignItems:"center", gap:10, marginTop:8, flexWrap:"wrap" } },
+                e("button", { className:"btn btn-ghost btn-sm", disabled: aiAskBusy || !aiAskDraft.trim(), onClick: () => askStylist() }, aiAskBusy ? "Asking…" : "Ask"),
+              ),
+              e("div", { className:"footnote", style:{ marginTop:6 } },
+                LoreyVoice.canListen()
+                  ? "Your photo is sent again to answer it, and still never stored. The microphone is only open while you hold the button, and the words are turned into text on this device."
+                  : "Your photo is sent again to answer it, and still never stored."),
+              aiAskError ? e("div", { style:{ marginTop:9 } }, e(Banner, { kind:"error" }, aiAskError)) : null
+            )
+          : e("button", {
+              className:"btn-text", style:{ padding:0, fontSize:12.5 },
+              onClick: () => (onUpgrade ? onUpgrade("checker") : null)
+            }, "Premium lets you ask the stylist about this photo")
+      )
+    ) : null,
 
     e(HistoryList, { isPremium, onUpgrade, version: historyVersion }),
 
     e("p", { className:"footnote", style:{ marginTop:8 } },
-      "Private by default: the text and photo checks run on your phone and nothing is uploaded. Verdicts are a quick read against your type, not a stylist's opinion — that's what Lorey is for.")
+      "Private by default: Check fit runs on your phone and nothing is uploaded — it's a quick read against your type, not a stylist's opinion. Lorey's read is the one feature that sends the photo, only to answer, and it is never stored.")
   );
 }
 
