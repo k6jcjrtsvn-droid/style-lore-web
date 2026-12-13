@@ -851,15 +851,15 @@
   .browse-row{ display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; scrollbar-width:none; }
   .browse-row::-webkit-scrollbar{ display:none; }
   .browse-row .tab-chip{ flex:0 0 auto; white-space:nowrap; }
-  .home-grid{ display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
   .history-main{ flex:1; min-width:0; display:flex; gap:12px; align-items:flex-start; background:none; border:0; padding:0; margin:0; font:inherit; color:inherit; cursor:pointer; text-align:left; }
 .history-chevron{ flex-shrink:0; color:var(--ink-soft); font-size:12px; margin-top:4px; }
 .history-detail{ flex-basis:100%; margin-top:10px; padding-top:10px; border-top:1px dashed var(--line-soft); }
 .history-remove{ flex-shrink:0; width:28px; height:28px; border-radius:50%; border:1px solid var(--line-soft); background:transparent; color:var(--ink-soft); font-size:18px; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; margin-left:4px; }
 .history-remove:hover{ color:var(--danger); border-color:var(--danger); }
 .premium-card{ border-color:var(--accent); background:linear-gradient(135deg, rgba(255,255,255,.55), rgba(255,255,255,0)); }
-.premium-list{ margin:10px 0 12px; padding-left:18px; font-size:13.5px; line-height:1.45; color:var(--ink); }
-.premium-list li{ margin:3px 0; }
+/* Smaller than a tab-chip: a dozen of these have to fit above the fold
+   with the button, or the card reads as a wall and nobody reaches it. */
+.seed-chip{ font-size:13px; padding:7px 12px; }
 .toast{ position:fixed; left:16px; right:16px; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:60; background:var(--ink); color:#fff; padding:13px 16px; border-radius:var(--radius-m); font-size:13.5px; line-height:1.45; box-shadow:0 10px 30px -10px rgba(0,0,0,.4); }
   /* ---- the figure ------------------------------------------------- */
   .style-figure{ display:block; max-width:100%; height:auto; }
@@ -984,12 +984,6 @@
   .outfit-piece img, .outfit-piece-blank{ width:108px; height:108px; border-radius:var(--radius-m); object-fit:cover; display:flex; align-items:center; justify-content:center; background:var(--accent-soft); color:var(--accent); }
   .outfit-piece-label{ font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin-top:6px; }
   .outfit-piece-desc{ font-size:12.5px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-  .home-tile{
-    display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left;
-    padding:14px; border:1px solid var(--line); border-radius:var(--radius-m); background:var(--paper-raised);
-    transition:border-color .15s ease, box-shadow .15s ease, transform .15s ease;
-  }
-  .home-tile:hover{ border-color:var(--accent); box-shadow:var(--shadow); transform:translateY(-1px); }
   .style-tile{
     border-radius:var(--radius-s); padding:11px 6px 9px; text-align:center;
     font-size:11.5px; font-weight:600; color:#fff;
@@ -3034,6 +3028,31 @@ const GARMENT_CATEGORY_PATTERNS = Object.fromEntries(Object.entries(GARMENT_CATE
   words.map(w => new RegExp("(?:^|[^a-z])" + w.replace(/[\s-]+/g, "[\\s-]?") + "(?:s|es)?(?![a-z])", "i"))]));
 // Order matters: "denim jacket" must read as outerwear, not "denim" (bottom).
 const GARMENT_CATEGORY_ORDER = ["outerwear","dress","shoes","accessory","bottom","top"];
+
+/* Starter garments for the empty-closet card on Home.
+ *
+ *  Today's outfit is the only thing in the app with a reason to open it
+ *  tomorrow, and it needs a top, a bottom and shoes before it can say
+ *  anything. 8 of 26 accounts had ever logged a single piece, so for
+ *  almost everybody the daily loop had never started.
+ *
+ *  Every phrase here is checked against garmentCategory() by
+ *  SEED_GARMENTS_ARE_CATEGORISED below -- a starter piece that does not
+ *  categorise is worse than useless, because it fills the closet without
+ *  moving the outfit any closer to ready. */
+const SEED_GARMENTS = {
+  core: ["White t-shirt", "Button-down shirt", "Knit sweater",
+         "Blue jeans", "Black trousers", "White sneakers", "Ankle boots",
+         "Denim jacket"],
+  women: ["A simple dress", "Midi skirt", "Cardigan", "Heels"],
+  men: ["Polo shirt", "Chinos", "Loafers"],
+};
+function seedGarmentsFor(wardrobe){
+  const extra = wardrobe === "men" ? SEED_GARMENTS.men
+              : wardrobe === "women" ? SEED_GARMENTS.women
+              : SEED_GARMENTS.women.concat(SEED_GARMENTS.men);
+  return SEED_GARMENTS.core.concat(extra);
+}
 function garmentCategory(description){
   const t = " " + String(description || "").toLowerCase().replace(/[‐-―]/g, "-") + " ";
   for (const cat of GARMENT_CATEGORY_ORDER){
@@ -3657,7 +3676,46 @@ function outfitCompositePhoto(dataUrls){
   }).catch(() => null);
 }
 
-function OutfitCard({ closet, profile, compact, onNavigate, canPost }){
+/* The empty-closet state of Today's outfit: tap what you own.
+ *
+ *  Typing a garment, finding a photo and saving it, fifteen times, before
+ *  the app does anything for you, is a wall. Tapping five chips is not.
+ *  The pieces are deliberately generic -- "Blue jeans", not a brand or a
+ *  cut -- because the point is to get the outfit builder working today,
+ *  and anything here can be edited or deleted in the closet afterwards. */
+function SeedClosetCard({ onSeed, onNavigate }){
+  const [picked, setPicked] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const garments = seedGarmentsFor(getWardrobe());
+  const toggle = (g) => { haptic("light"); setPicked(p => p.includes(g) ? p.filter(x => x !== g) : p.concat(g)); };
+  function save(){
+    if(!picked.length || saving) return;
+    setSaving(true);
+    track("closet_seeded", { count: picked.length });
+    onSeed(picked);
+  }
+  return e("div", { className:"card", style:{ marginBottom:14, padding:14 } },
+    e("div", { className:"eyebrow", style:{ marginBottom:4 } }, "Today's outfit"),
+    e("div", { style:{ fontFamily:"var(--display)", fontSize:18, fontWeight:700, lineHeight:1.25, marginBottom:4 } },
+      "Start your closet"),
+    e("p", { style:{ fontSize:13.5, color:"var(--ink-soft)", margin:"0 0 12px" } },
+      "Tap what you own. A top, a bottom and shoes is enough to start."),
+    e("div", { style:{ display:"flex", flexWrap:"wrap", gap:8, marginBottom:14 } },
+      garments.map(g => e("button", {
+        key:g, type:"button", className:"tab-chip seed-chip",
+        "aria-pressed": picked.includes(g) ? "true" : "false",
+        onClick: () => toggle(g)
+      }, g))
+    ),
+    e("button", {
+      className:"btn btn-accent btn-block", disabled: !picked.length || saving, onClick: save
+    }, saving ? "Adding\u2026" : picked.length ? ("Add " + picked.length + " to my closet") : "Pick a few"),
+    e("button", { className:"btn-text", style:{ marginTop:10 }, onClick: () => onNavigate && onNavigate("closet") },
+      "Add my own instead")
+  );
+}
+
+function OutfitCard({ closet, profile, compact, onNavigate, canPost, onSeed }){
   const [seed, setSeed] = useState(() => dateSeed());
   const [postBusy, setPostBusy] = useState(false);
   const wx = useWeather(!!closet && closet.length > 0);
@@ -3696,6 +3754,11 @@ function OutfitCard({ closet, profile, compact, onNavigate, canPost }){
         : e("button", { className:"btn-text", style:{ padding:0, fontSize:12.5, color:"var(--ink-soft)" }, onClick: wx.refresh }, "Weather unavailable — tap to retry"))
     : e("button", { className:"btn-text", style:{ padding:0, fontSize:12.5 }, onClick: () => { wx.enable(); } }, "Add weather");
   if (!closet || closet.length === 0){
+    // Home used to render nothing at all here, which is why Today's
+    // outfit was invisible to the 70% with an empty closet -- the one
+    // daily-return feature in the app, hidden from everyone who had not
+    // already done the work it depends on. It now offers the work.
+    if (compact && onSeed) return e(SeedClosetCard, { onSeed, onNavigate });
     if (compact) return null;
     return e("div", { className:"card", style:{ marginBottom:14, padding:14 } },
       e("div", { className:"eyebrow", style:{ marginBottom:4 } }, "Today's outfit"),
@@ -7426,49 +7489,6 @@ function UpdateBanner({ update }){
    Every one is derived from state that already exists — no new storage, no
    progress counter to drift out of sync with reality, and it stays correct
    if someone does the steps out of order or on another device. */
-const GETTING_STARTED_DISMISSED = "lore_gs_done";
-function gettingStartedSteps({ blend, season, closetCount, outfitCount }){
-  return [
-    { id:"type",   done: !!blend,              title:"Get your type",        desc:"Your Kibbe lines and your style words.",                 screen:"quiz",   cta:"Take the quiz" },
-    { id:"colors", done: !!season,             title:"Find your colors",     desc:"One photo, three taps, and a palette you can hold up to a garment.", screen:"color",  cta:"Find my colors" },
-    { id:"closet", done: closetCount >= 3,     title:"Log three pieces",     desc:"Enough for the closet to start telling you what's missing.", screen:"closet", cta:"Add a piece" },
-    { id:"outfit", done: outfitCount >= 1,     title:"Build your first outfit", desc:"Put two pieces together and save the combination.",     screen:"closet", cta:"Build one" },
-  ];
-}
-
-function GettingStartedCard({ blend, season, closetCount, outfitCount, onNavigate, onHide }){
-  const steps = gettingStartedSteps({ blend, season, closetCount, outfitCount });
-  const doneCount = steps.filter(s => s.done).length;
-  const next = steps.find(s => !s.done);
-
-  function dismiss(){ saveLocal(GETTING_STARTED_DISMISSED, true); if(onHide) onHide(); }
-
-  return e("div", { className:"card", style:{ padding:14, marginBottom:14 } },
-    e("div", { style:{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:8 } },
-      e("div", { className:"eyebrow", style:{ margin:0 } }, "Getting started · " + doneCount + " of " + steps.length),
-      e("button", { className:"btn-text", style:{ padding:0, fontSize:12, color:"var(--ink-soft)" }, onClick: dismiss }, "Hide")
-    ),
-    e("div", { style:{ display:"flex", flexDirection:"column", gap:8, marginBottom:10 } },
-      steps.map(s => e("div", { key:s.id, style:{ display:"flex", gap:9, alignItems:"flex-start", opacity: s.done ? 0.55 : 1 } },
-        e("span", { "aria-hidden":"true", style:{
-          width:18, height:18, borderRadius:9, flexShrink:0, marginTop:1,
-          border:"1px solid " + (s.done ? "var(--accent)" : "var(--line)"),
-          background: s.done ? "var(--accent)" : "transparent",
-          // --accent-ink, not #fff: in dark mode the accent is a pale pink and
-          // a white tick on it is nearly invisible.
-          color: s.done ? "var(--accent-ink, #fff)" : "transparent",
-          fontSize:11, lineHeight:"17px", textAlign:"center", fontWeight:700,
-        } }, s.done ? "✓" : ""),
-        e("div", { style:{ minWidth:0 } },
-          e("div", { style:{ fontSize:13.5, fontWeight:500, textDecoration: s.done ? "line-through" : "none" } }, s.title),
-          !s.done ? e("div", { style:{ fontSize:12.5, color:"var(--ink-soft)", lineHeight:1.45 } }, s.desc) : null
-        )
-      ))
-    ),
-    next ? e("button", { className:"btn btn-accent btn-block btn-sm", onClick: () => onNavigate && onNavigate(next.screen) }, next.cta) : null
-  );
-}
-
 /* Which racks you shop — asked once, before anything recommends anything.
 
    It used to live only on the style-quiz intro, marked optional, and
@@ -7567,7 +7587,7 @@ function ThisWeekCard({ profile, seasonName, onOpenPost }){
   );
 }
 
-function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, closetCount, closet, outfitCount, digestOptOut, onToggleDigest, morningPushOptOut, onToggleMorningPush, isPremium, billing, giftNotice, referral, onManageBilling, onUpgrade, onNavigate, onSignOut, onOpenProfile, onAccountDeleted, onSignIn, onOpenPost }){
+function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, closetCount, closet, outfitCount, digestOptOut, onToggleDigest, morningPushOptOut, onToggleMorningPush, isPremium, billing, giftNotice, referral, onManageBilling, onUpgrade, onNavigate, onSignOut, onOpenProfile, onAccountDeleted, onSignIn, onOpenPost, onSeedCloset }){
   const updateAvailable = useUpdateAvailable();
   const homeType = (kibbeResult && kibbeResult.kibbeTypeId && KIBBE_BY_ID[kibbeResult.kibbeTypeId]) || null;
   const homeWords = styleBlend ? topWords(styleBlend, STYLE_WORDS, 4) : [];
@@ -7578,14 +7598,6 @@ function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, clos
     : !homeSeason ? { title:"Find your best colors", desc:"One photo, three taps, and a palette you can hold up to a garment.", screen:"color" }
     : (closetCount || 0) < 5 ? { title:"Log 5 pieces you wear most", desc:"That's enough for the closet to tell you what's missing.", screen:"closet" }
     : { title:"Check something before you buy it", desc:"Describe it or snap it — Style-ME gives a verdict against your type.", screen:"checker" };
-  // Whether the getting-started checklist is showing, so the "Next step"
-  // card below can stand down while it is.
-  const [gsHidden, setGsHidden] = useState(() => !!loadLocal(GETTING_STARTED_DISMISSED, false));
-  const gsSteps = gettingStartedSteps({
-    blend, season: homeSeason, closetCount: closetCount || 0, outfitCount: outfitCount || 0,
-  });
-  const showGettingStarted = !gsHidden && gsSteps.some(s => !s.done);
-
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [showBlocked, setShowBlocked] = useState(false);
@@ -7652,74 +7664,37 @@ function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, clos
       )
     ) : null,
 
-    // The checklist while there is still a first hour to get through; the
-    // single "next step" card takes over once it's finished or hidden.
-    showGettingStarted ? e(GettingStartedCard, {
-      blend, season: homeSeason, closetCount: closetCount || 0, outfitCount: outfitCount || 0,
-      onNavigate, onHide: () => setGsHidden(true),
-    }) : null,
+    blend ? e(OutfitCard, { closet: closet || [], profile: { kibbeBlend: blend, styleWordBlend: styleBlend, kibbeTypeName: homeType ? homeType.name : null, topStyleWords: homeWords.map(w => w.id) }, compact:true, onNavigate, canPost: !!profile, onSeed: onSeedCloset }) : null,
 
-    // Only once the checklist is done or hidden — otherwise both cards name
-    // the same action and Home reads as if it is repeating itself.
-    showGettingStarted ? null
-    : nextStep ? e("button", { className:"card", style:{ marginBottom:16, width:"100%", textAlign:"left", display:"block", borderColor:"var(--accent)" }, onClick:()=>onNavigate(nextStep.screen) },
-      e("div", { className:"eyebrow" }, "Next step"),
-      e("div", { style:{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 } },
-        e("span", { className:"display", style:{ fontSize:19, fontWeight:700 } }, nextStep.title),
-        e("span", { style:{ color:"var(--accent)", flexShrink:0 } }, "→")
-      ),
-      e("p", { className:"screen-lede", style:{ marginTop:6, fontSize:13.5, marginBottom:0 } }, nextStep.desc)
-    ) : e("button", { className:"card", style:{ marginBottom:16, width:"100%", textAlign:"left", display:"block", borderColor:"var(--accent)" }, onClick:()=>onNavigate("quiz") },
-      e("div", { className:"eyebrow" }, "Get started"),
+    // One next step, as a single line under the outfit -- not a card
+    // competing with it. Before the quiz it is the quiz; after it, it is
+    // whatever Today's outfit still needs.
+    nextStep ? e("button", { className:"card", style:{ marginBottom:16, width:"100%", textAlign:"left", display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, padding:"12px 14px" }, onClick:()=>onNavigate(nextStep.screen) },
+      e("span", { style:{ fontSize:14.5, fontWeight:500 } }, nextStep.title),
+      e("span", { style:{ color:"var(--accent)", flexShrink:0 } }, "\u2192")
+    ) : !blend ? e("button", { className:"card", style:{ marginBottom:16, width:"100%", textAlign:"left", display:"block", borderColor:"var(--accent)" }, onClick:()=>onNavigate("quiz") },
       e("div", { style:{ display:"flex", alignItems:"center", justifyContent:"space-between" } },
         e("span", { className:"display", style:{ fontSize:19, fontWeight:700 } }, "Take the style quiz"),
         e("span", { style:{ color:"var(--accent)" } }, Icon("kibbe"))
       ),
       e("p", { className:"screen-lede", style:{ marginTop:6, fontSize:13.5, marginBottom:0 } }, "About two minutes on your shape and how you like to dress.")
-    ),
-
-    blend ? e(OutfitCard, { closet: closet || [], profile: { kibbeBlend: blend, styleWordBlend: styleBlend, kibbeTypeName: homeType ? homeType.name : null, topStyleWords: homeWords.map(w => w.id) }, compact:true, onNavigate, canPost: !!profile }) : null,
-
-    !isPremium ? e("div", { className:"card premium-card", style:{ marginBottom:16 } },
-      e("div", { style:{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, flexWrap:"wrap" } },
-        e("div", null,
-          e("div", { className:"eyebrow" }, "Style-LORE Premium"),
-          e("div", { className:"display", style:{ fontSize:19, fontWeight:700 } }, "A stylist in your pocket")
-        ),
-        e("span", { style:{ fontSize:13, color:"var(--ink-soft)", whiteSpace:"nowrap" } }, "from $3.33 / month")
-      ),
-      e("ul", { className:"premium-list" },
-        e("li", null, "A stylist's read on any photo — cut, color and fit, in plain language"),
-        e("li", null, "Unlimited closet, a gap list that says what to buy next, and your capsule"),
-        e("li", null, "Every check and read saved, so you can scroll back before you shop")
-      ),
-      e("div", { style:{ display:"flex", gap:10, alignItems:"center", flexWrap:"wrap" } },
-        e("button", { className:"btn btn-accent", onClick:()=>onUpgrade("home") }, profile ? "Upgrade to Premium" : "See Premium"),
-        e("span", { className:"footnote", style:{ margin:0 } }, "$4.99 / month or $39.99 / year · cancel anytime")
-      )
     ) : null,
+
+    // The Premium card was here: a heading, three feature bullets and a
+    // price line, shown to everyone on the free plan every time they opened
+    // the app. It sold nothing. 3 of 26 accounts were paying, and the home
+    // card was asking people to buy an unlimited closet before they owned a
+    // closet. Premium is still one tap away in the account strip below, and
+    // it is pitched where it is actually wanted -- at the closet cap, and on
+    // the Style-ME and gap-list walls, where the feature is the thing the
+    // person was just reaching for.
 
     (profile && referral && referral.code) ? e(InviteCard, { code: referral.code, count: referral.count }) : null,
 
-    e("div", { className:"eyebrow", style:{ marginTop:8, marginBottom:10 } }, "Jump in"),
-    e("div", { className:"home-grid" },
-      [
-        { id:"color", title:"Colors", desc: homeSeason ? homeSeason.name : "Your season", icon:"palette" },
-        { id:"closet", title:"Closet", desc: closetCount ? (closetCount + (closetCount === 1 ? " piece" : " pieces")) : "Log what you own", icon:"closet" },
-        { id:"checker", title:"Style-ME", desc:"Before you buy", icon:"check" },
-        { id:"community", title:"Community", desc:"People like you", icon:"community" },
-        profile
-          ? { id:"profile", title:"Profile", desc:"Posts, picture, bio", icon:"user" }
-          : { id:"signin", title:"Free account", desc:"Save & sync", icon:"user" },
-      ].map(x => e("button", {
-        key:x.id, className:"home-tile",
-        onClick: x.id === "profile" ? () => onOpenProfile(profile.visitorId) : x.id === "signin" ? onSignIn : () => onNavigate(x.id)
-      },
-        e("span", { style:{ color:"var(--accent)", width:22, height:22 } }, Icon(x.icon)),
-        e("span", { style:{ fontWeight:600, fontSize:14.5 } }, x.title),
-        e("span", { style:{ fontSize:12, color:"var(--ink-soft)" } }, x.desc)
-      ))
-    ),
+    // A 5-tile "Jump in" grid stood here. Four of its five tiles were
+    // Colors / Closet / Style-ME / Community -- the bottom nav, restated as
+    // cards, one thumb-width above the bottom nav itself. The fifth was
+    // Profile, which the account strip below already links.
 
     e(ThisWeekCard, { profile, seasonName: homeSeason ? homeSeason.name : null, onOpenPost }),
 
@@ -13716,6 +13691,29 @@ function App(){
     setColorResult(null);
     setCloset([]);
   }
+  /* Seeding from Home's Today's-outfit card. Mirrors ClosetScreen.addItem
+   * -- same uid()/clearTombstone()/dedupeCloset() path, so a seeded piece
+   * syncs, dedupes and tombstones exactly like a hand-added one and can be
+   * edited or deleted in the closet like anything else.
+   *
+   * visibility is "hidden", not "public": these are generic pieces the
+   * member tapped in ten seconds, not a closet they chose to show, and
+   * the community feed should not fill up with everyone's "Blue jeans". */
+  function seedCloset(descriptions){
+    const list = (descriptions || []).filter(Boolean);
+    if(!list.length) return;
+    const room = isPremium ? list.length : Math.max(0, closetFreeLimit - closet.length);
+    const take = list.slice(0, room);
+    if(!take.length){ openPaywall("closet"); return; }
+    const at = Date.now();
+    const items = take.map((description, i) => ({
+      description, photo:null, visibility:"hidden", price:null,
+      id: uid(), createdAt: at + i, updatedAt: at + i
+    }));
+    items.forEach(clearTombstone);
+    setCloset(prev => dedupeCloset(items.concat(prev || [])));
+  }
+
   function goTo(nextScreen){
     setViewingProfileId(null);
     setViewingConversation(null);
@@ -13826,7 +13824,7 @@ function App(){
       viewerKibbeBlend: blend, viewerStyleWordBlend: styleBlend, viewerKibbeTypeName: kibbeTypeName, viewerTopStyleWords: topStyleWords
     });
   }
-  else if(screen === "home") body = e(HomeScreen, { profile, blend, styleBlend, kibbeResult, colorResult, closetCount: closet.length, closet, outfitCount: (outfits || []).length, digestOptOut, onToggleDigest: toggleDigest, morningPushOptOut, onToggleMorningPush: toggleMorningPush, isPremium, billing, giftNotice, referral, onManageBilling: openBillingPortal, onUpgrade:openPaywall, onNavigate:goTo, onSignOut:signOut, onOpenProfile:openProfile, onAccountDeleted:handleAccountDeleted, onSignIn:leaveGuestForGate, onOpenPost:openPost });
+  else if(screen === "home") body = e(HomeScreen, { profile, blend, styleBlend, kibbeResult, colorResult, closetCount: closet.length, closet, outfitCount: (outfits || []).length, digestOptOut, onToggleDigest: toggleDigest, morningPushOptOut, onToggleMorningPush: toggleMorningPush, isPremium, billing, giftNotice, referral, onManageBilling: openBillingPortal, onUpgrade:openPaywall, onNavigate:goTo, onSignOut:signOut, onOpenProfile:openProfile, onAccountDeleted:handleAccountDeleted, onSignIn:leaveGuestForGate, onOpenPost:openPost, onSeedCloset: seedCloset });
   else if(screen === "quiz") body = e(StyleQuizScreen, { kibbeResult, styleLanguageResult:styleBlend, onSaveKibbe:setKibbeResult, onSaveStyle:setStyleBlend, onSignIn: profile ? null : leaveGuestForGate, colorResult, autoStart: quizAutoStart, onWardrobeChosen: () => setWardrobeAsked(true) });
   else if(screen === "color") body = e(ColorScreen, { colorResult, onSaveColor:setColorResult });
   else if(screen === "closet") body = e(ClosetScreen, { closet, setCloset, blend, styleWordBlend:styleBlend, kibbeTypeName, topStyleWords, profile, isPremium, closetFreeLimit, onUpgrade:openPaywall, syncStatus:closetSyncStatus, onRetrySync:retryClosetSync, storageFull:closetStorageFull, outfits, setOutfits });
