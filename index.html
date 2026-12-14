@@ -7699,8 +7699,19 @@ function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, clos
 
     // A 5-tile "Jump in" grid stood here. Four of its five tiles were
     // Colors / Closet / Style-ME / Community -- the bottom nav, restated as
-    // cards, one thumb-width above the bottom nav itself. The fifth was
-    // Profile, which the account strip below already links.
+    // cards, one thumb-width above the bottom nav itself.
+    //
+    // The fifth was Profile, and removing it broke something: that tile was
+    // the ONLY route to your own profile anywhere in the app. Every other
+    // onOpenProfile call opens somebody else's -- a post author, a comment
+    // author, a closet-feed author, a notification actor, a conversation
+    // partner -- and CommentThread deliberately skips your own id. So after
+    // the grid went, you could reach your profile only by finding one of
+    // your own posts in Community, which 22 of 26 accounts had never made.
+    //
+    // It now lives in the top bar, next to notifications and messages, and
+    // as a labelled row in the account strip below. Both are better than the
+    // tile was: the tile only existed on Home.
 
     e(ThisWeekCard, { profile, seasonName: homeSeason ? homeSeason.name : null, onOpenPost }),
 
@@ -7716,6 +7727,10 @@ function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, clos
         e("span", { className:"footnote" }, "Signed in as " + profile.email),
         !confirmingSignOut ? e("button", { className:"btn-text", onClick:()=>setConfirmingSignOut(true) }, "Sign out") : null
       ),
+      // Named, not just an icon. The top-bar button is the one people will
+      // use once they know it is there; this is how they find out.
+      e("button", { className:"btn-text", style:{ padding:0, fontSize:12.5, marginTop:8 }, onClick:()=>onOpenProfile(profile.visitorId) },
+        "View my profile"),
       confirmingSignOut ? e("div", { style:{ display:"flex", alignItems:"center", gap:12, marginTop:10 } },
         e("span", { style:{ fontSize:12.5, color:"var(--ink-soft)" } }, "Sign out? Your quiz result and closet stay on this device."),
         e("button", { className:"btn-text", style:{ padding:0, fontSize:12.5, color:"var(--danger)" }, onClick:onSignOut }, "Confirm"),
@@ -13857,7 +13872,18 @@ function App(){
           e("button", { className:"topbar-icon-btn", "aria-label":"Messages", onClick:()=>goTo("inbox") },
             Icon("mail"),
             unreadMsgCount > 0 ? e("span", { className:"topbar-icon-badge" }, unreadMsgCount > 9 ? "9+" : unreadMsgCount) : null
-          )
+          ),
+          // Your own profile. Sits with notifications and messages because
+          // that is where the other things that are yours already live, and
+          // being in the chrome means it is one tap from every screen rather
+          // than from Home only, which is all the old "Jump in" tile was.
+          // A guest has no profile to open; they get "Log in / Create
+          // account" in the account strip on Home instead.
+          profile ? e("button", {
+            className:"topbar-icon-btn",
+            "aria-label":"Your profile",
+            onClick: () => openProfile(profile.visitorId)
+          }, Icon("user")) : null
         )
       )
     ),
