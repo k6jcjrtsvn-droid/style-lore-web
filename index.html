@@ -7620,20 +7620,25 @@ function HomeScreen({ profile, blend, styleBlend, kibbeResult, colorResult, clos
   }
 
   return e("div", null,
-    homeType ? e("div", { className:"result-hero", style:{ "--hero": homeType.color } },
-      e("div", { className:"eyebrow" }, firstName(profile) ? (firstName(profile) + ", you're a") : "You're a"),
-      e("h1", null, homeType.name),
-      e("p", null, homeType.tag),
-      (homeWords.length || homeSeason) ? e("div", { className:"result-words" },
-        homeWords.map(w => e("span", { key:w.id }, w.name)),
-        homeSeason ? e("span", { key:"season", style:{ background:"rgba(255,255,255,.3)" } }, homeSeason.name) : null
-      ) : null,
-      e("div", { className:"hero-actions" },
-        e("button", { className:"btn btn-sm", onClick:()=>onNavigate("quiz") }, "See full result"),
-        e("button", { className:"btn btn-sm", onClick: () => { track("result_share_tap", { from:"home", type: homeType.id }); shareResultCard({ typeName: homeType.name, typeId: homeType.id, tag: homeType.tag, color: homeType.color, words: homeWords.map(w => w.name), seasonName: homeSeason ? homeSeason.name : null, swatches: homeSeason ? homeSeason.swatches : null }, "I'm a " + homeType.name + " on Style-LORE. " + shareTail()); } }, "Share"),
-        !homeSeason ? e("button", { className:"btn btn-sm", onClick:()=>onNavigate("color") }, "Find my colors") : null
-      )
-    ) : e(React.Fragment, null,
+    /* The "YOU'RE A <type>" hero used to open this screen: a full-bleed
+       coloured block with the type name, its tagline, the style-word chips
+       and three buttons -- about 490px, more than half a phone screen,
+       before anything you could act on.
+     *
+     *  It is gone from Home as of 2026-12-14. It told you something you
+     *  already knew every single time you opened the app, and Home's job is
+     *  what to wear today, not who you are. Your type still drives every
+     *  outfit on this screen; it just does not need a billboard.
+     *
+     *  Nothing it held is lost, and this was checked rather than assumed
+     *  (the "Jump in" grid took the only route to your own profile with it
+     *  because that check was skipped): "See full result" is the Style Quiz
+     *  tab, which opens straight onto the result whenever one exists
+     *  (initialStage = hasAnyResult ? "result"); Share is "Share my result"
+     *  on that same screen; "Find my colors" is both the Color tab and the
+     *  next-step line below. homeType/homeWords/homeSeason are all still
+     *  read further down, by the outfit card, the next step and This week. */
+    homeType ? null : e(React.Fragment, null,
       e("div", { className:"eyebrow" }, profile ? "Welcome back" : "Welcome"),
       e("h1", { className:"screen-title" }, firstName(profile) ? (firstName(profile) + "\u2019s Style-LORE") : "Your Style-LORE"),
       e("p", { className:"screen-lede", style:{ marginBottom:22 } },
