@@ -6154,8 +6154,18 @@ const Api = {
     if(!r.ok) return [];
     return r.json();
   },
-  async getClosetFeed(limit){
-    const r = await fetch("/api/closet/feed?limit=" + encodeURIComponent(limit || 50));
+  async getClosetFeed(limit, ownerId){
+    const r = await fetch("/api/closet/feed?limit=" + encodeURIComponent(limit || 50)
+      + (ownerId ? "&owner=" + encodeURIComponent(ownerId) : ""));
+    if(!r.ok) return [];
+    return r.json();
+  },
+  /* One row per PERSON, not per item: name, type, how many public pieces,
+     when they last added one, and a single cover photo. The item feed
+     carries a full-size photo per item, so a list of names must not be
+     built from it -- see the mode=owners branch in closet_feed.php. */
+  async getClosetOwners(){
+    const r = await fetch("/api/closet/feed?mode=owners");
     if(!r.ok) return [];
     return r.json();
   },
@@ -9546,6 +9556,38 @@ function ClosetRow({ item, profile, onRemove, onToggleVisibility, wornCount, onS
   );
 }
 
+/* One person's closet, as a row in the Closets space.
+ *
+ *  Deliberately light: a cover photo, the name, their type, how many
+ *  pieces and when they last added one. The whole closet is one tap away
+ *  on their profile -- this row only has to be worth that tap.
+ *
+ *  Its cover comes from closet_feed.php?mode=owners, which sends one
+ *  photo per person rather than every photo from everybody. */
+function ClosetOwnerRow({ owner, sameType, onOpen }){
+  const name = owner.name || "Someone";
+  const n = owner.items || 0;
+  const when = owner.lastAt ? timeAgo(owner.lastAt) : null;
+  return e("button", {
+    type:"button", className:"row-list-item",
+    style:{ width:"100%", textAlign:"left", gap:12, alignItems:"center", cursor:"pointer" },
+    onClick: onOpen,
+  },
+    owner.cover
+      ? e("img", { src:owner.cover, alt:"", style:{ width:56, height:56, borderRadius:10, objectFit:"cover", flexShrink:0 } })
+      : e("span", { style:{ width:56, height:56, borderRadius:10, background:"var(--paper-raised)", border:"1px solid var(--line)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, color:"var(--ink-soft)" } }, Icon("closet")),
+    e("span", { style:{ flex:1, minWidth:0 } },
+      e("span", { style:{ display:"block", fontSize:14.5, fontWeight:500 } }, name),
+      e("span", { style:{ display:"block", fontSize:12.5, color:"var(--ink-soft)", marginTop:2 } },
+        (owner.kibbeTypeName ? owner.kibbeTypeName + " · " : "") +
+        n + (n === 1 ? " piece" : " pieces") +
+        (when ? " · " + when : "")),
+      sameType ? e("span", { style:{ display:"inline-block", marginTop:5, fontSize:11.5, color:"var(--accent)", fontWeight:600 } }, "Same lines as you") : null
+    ),
+    e("span", { style:{ color:"var(--ink-soft)", flexShrink:0 } }, "\u203a")
+  );
+}
+
 /* A public closet item in the Community feed, with its styling tips.
 
    Tips are public on purpose: a private note helps one person, while a tip
@@ -9971,9 +10013,14 @@ function CheckerScreen({ blend, styleWordBlend, kibbeTypeName, topStyleWords, vi
       setPhotoResult(v);
       if(v && v.status === "match") maybeAskForReview("verdict");
       if (v && v.score !== null){
-        const source = photoHiRes || photoPreview;
-        const thumb = await thumbFromDataUrl(source);
-        const photo = await historyPhotoFromDataUrl(source);
+        // Same shape, same fix as runAiStylist below: a thumbnail that
+        // will not build must not take the saved verdict with it.
+        let thumb = null, photo = null;
+        try {
+          const source = photoHiRes || photoPreview;
+          thumb = await thumbFromDataUrl(source);
+          photo = await historyPhotoFromDataUrl(source);
+        } catch (imgErr) { /* entry still saves, just without the picture */ }
         remember({ kind:"photo", thumb, photo, headline: v.headline, detail: v.detail || "", score: v.score, verdictPill: v.verdictPill });
       }
     }catch(err){
@@ -10012,9 +10059,28 @@ function CheckerScreen({ blend, styleWordBlend, kibbeTypeName, topStyleWords, vi
                       result.headline, result.detail, result.suggestion]
                      .filter(Boolean).join(" "));
       if(!isPremium && onFreeAiReadUsed) onFreeAiReadUsed();
-      const source = photoHiRes || photoPreview;
-      const thumb = await thumbFromDataUrl(source);
-      const photo = await historyPhotoFromDataUrl(source);
+
+      /* Save the read. The picture is optional; the read is not.
+       *
+       *  This used to be four statements in a row inside the outer try:
+       *  two awaits that build a thumbnail and a stored copy of the photo,
+       *  and then remember(). If either await threw -- a large image, a
+       *  canvas that will not export, a phone low on memory -- control
+       *  jumped to the catch and remember() never ran. setAiResult() had
+       *  already happened, so Lorey's answer was on screen and looked
+       *  fine, and nothing was ever written to Your checks. A read you
+       *  paid for, or spent your one free read on, vanished the moment
+       *  you left the screen.
+       *
+       *  The thumbnail now fails on its own and costs you a thumbnail. */
+      let thumb = null, photo = null;
+      try {
+        const source = photoHiRes || photoPreview;
+        thumb = await thumbFromDataUrl(source);
+        photo = await historyPhotoFromDataUrl(source);
+      } catch (imgErr) {
+        // HistoryList already renders an entry with no thumb.
+      }
       remember({ kind:"ai", thumb, photo, headline: result.headline, input: result.suggestion || result.detail, detail: result.detail || "", suggestion: result.suggestion || "", verdictPill: result.verdict === "mismatch" ? "avoid" : result.verdict === "match" ? "match" : "neutral" });
     }catch(err){
       if(err.code === "ai_consent_required"){
@@ -10416,7 +10482,7 @@ function openComposerWith(draft){
   if(window.__loreGoTo) window.__loreGoTo("community");
 }
 
-function CommunityScreen({ profile, blend, onOpenProfile, onSignIn }){
+function CommunityScreen({ profile, blend, kibbeTypeName, onOpenProfile, onSignIn }){
   const isGuest = !profile;
   // Every write goes through this. True means the caller stops and lets the
   // account prompt take over.
@@ -10464,6 +10530,12 @@ function CommunityScreen({ profile, blend, onOpenProfile, onSignIn }){
   // (closet items, not posts) and only loads when that space is open.
   const [closetFeed, setClosetFeed] = useState(null);
   const [closetFeedError, setClosetFeedError] = useState(null);
+  // "people" (the default) or "all" — whose closets, or one long feed of
+  // everything. People first because a wall of strangers' individual
+  // garments is not browsable; a list of closets is.
+  const [closetView, setClosetView] = useState("people");
+  const [closetOwners, setClosetOwners] = useState(null);
+  const [closetQuery, setClosetQuery] = useState("");
 
   const refreshPosts = useCallback(() => {
     Api.getPosts({ viewerId: profile ? profile.visitorId : null }).then(rows => { setPosts(rows); setLoadError(null); })
@@ -10525,6 +10597,9 @@ function CommunityScreen({ profile, blend, onOpenProfile, onSignIn }){
     setClosetFeedError(null);
     Api.getClosetFeed(60).then(rows => { if(!cancelled) setClosetFeed(rows); })
       .catch(() => { if(!cancelled) setClosetFeedError("Couldn't load the closets feed. It may come back on its own."); });
+    setClosetOwners(null);
+    Api.getClosetOwners().then(rows => { if(!cancelled) setClosetOwners(rows); })
+      .catch(() => { if(!cancelled) setClosetOwners([]); });
     return () => { cancelled = true; };
   }, [space && space.kind]);
 
@@ -10727,20 +10802,100 @@ function CommunityScreen({ profile, blend, onOpenProfile, onSignIn }){
   }
 
   if(space.kind === "closets"){
+    /* Closets used to be one flat list of every public item from everybody,
+       newest first, with the owner's name in small type under each piece.
+       You could not look at a person's closet; you could only scroll past
+       their individual garments mixed in with everyone else's.
+
+       Now the default is the people: one row per closet, and tapping it
+       opens that person's profile where their whole closet lives. The old
+       flat feed is still here behind "All items", because a new piece
+       appearing is also worth seeing, and it has a name filter so it can
+       be narrowed to one person without leaving the feed. */
+    const q = closetQuery.trim().toLowerCase();
+    const owners = (closetOwners || []).filter(o =>
+      !q || (o.name || "").toLowerCase().indexOf(q) >= 0);
+
+    // Your own lines first -- someone built the same way is the whole
+    // reason to look in a stranger's closet -- then whoever added
+    // something most recently. The server already sorted by recency, so
+    // a stable partition on type is all that is needed on top.
+    /* The viewer's resolved type name, not the top of their blend.
+     *
+     *  Owner rows carry profiles.kibbe_type_name, which is the resolved
+     *  type from that person's own quiz. myTop is the highest-scoring
+     *  KIBBE_TYPES entry against the raw family blend, and the two do not
+     *  always agree -- a blend that leans Natural can resolve to Soft
+     *  Natural. Comparing a resolved name against a blend top quietly
+     *  matched nobody. kibbeTypeName is the same string the server
+     *  stores, so it is the one that can actually match. */
+    const myTypeName = kibbeTypeName || (myTop ? myTop.name : null);
+    const sortedOwners = myTypeName
+      ? owners.filter(o => o.kibbeTypeName === myTypeName)
+          .concat(owners.filter(o => o.kibbeTypeName !== myTypeName))
+      : owners;
+    const sameTypeCount = myTypeName
+      ? owners.filter(o => o.kibbeTypeName === myTypeName).length : 0;
+
+    const items = (closetFeed || []).filter(it =>
+      !q || (it.authorName || "").toLowerCase().indexOf(q) >= 0);
+
     return e("div", null,
       e("button", { className:"btn-text", style:{ padding:0, marginBottom:14 }, onClick:()=>setSpace(null) }, "← Community"),
       e("div", { style:{ marginBottom:6 } },
         e("div", { className:"eyebrow" }, "Shared space"),
         e("h1", { className:"screen-title" }, "Closets")
       ),
-      e("p", { className:"screen-lede", style:{ marginBottom:16 } }, "Everyone's Public closet items, newest first. Mark an item Public from your own Closet to show it here."),
+      e("p", { className:"screen-lede", style:{ marginBottom:14 } },
+        closetView === "people"
+          ? "Browse what people actually own. Mark an item Public from your own Closet to show up here."
+          : "Every public piece, newest first."),
+
+      e("div", { className:"browse-row", style:{ marginBottom:12 } },
+        e("button", { type:"button", className:"tab-chip", "aria-pressed": closetView === "people" ? "true" : "false",
+          onClick:()=>setClosetView("people") }, "People"),
+        e("button", { type:"button", className:"tab-chip", "aria-pressed": closetView === "all" ? "true" : "false",
+          onClick:()=>setClosetView("all") }, "All items")
+      ),
+
+      e("div", { className:"field", style:{ marginBottom:14 } },
+        e("input", { type:"search", value:closetQuery, maxLength:40,
+          placeholder: closetView === "people" ? "Search people" : "Filter by person",
+          "aria-label":"Search closets by person",
+          onChange: ev => setClosetQuery(ev.target.value) })
+      ),
+
       closetFeedError ? e(Banner, { kind:"error" }, closetFeedError) : null,
-      closetFeed === null ? e("div", { style:{ padding:"20px 0" } }, e(Thinking, { label:"Loading closets…" }))
-        : closetFeed.length === 0
-          ? e(EmptyState, { icon:"closet" }, "No public closet items yet — be the first to mark one Public.")
-          : e("div", { className:"row-list" },
-              closetFeed.map(item => e(ClosetFeedRow, { key:item.id, item, profile, onOpenProfile }))
-            )
+
+      closetView === "people"
+        ? (closetOwners === null
+            ? e("div", { style:{ padding:"20px 0" } }, e(Thinking, { label:"Loading closets…" }))
+            : sortedOwners.length === 0
+              ? e(EmptyState, { icon:"closet" }, q
+                  ? "Nobody matching that has a public closet yet."
+                  : "No public closets yet — be the first to mark something Public.")
+              : e(React.Fragment, null,
+                  sameTypeCount > 0 ? e("p", { className:"footnote", style:{ marginTop:0, marginBottom:10 } },
+                    sameTypeCount === 1
+                      ? "One " + myTypeName + " closet first — same lines as yours."
+                      : sameTypeCount + " " + myTypeName + " closets first — same lines as yours.") : null,
+                  e("div", { className:"row-list" },
+                    sortedOwners.map(o => e(ClosetOwnerRow, {
+                      key:o.accountId, owner:o,
+                      sameType: !!myTypeName && o.kibbeTypeName === myTypeName,
+                      onOpen: () => onOpenProfile && onOpenProfile(o.accountId),
+                    }))
+                  )
+                ))
+        : (closetFeed === null
+            ? e("div", { style:{ padding:"20px 0" } }, e(Thinking, { label:"Loading closets…" }))
+            : items.length === 0
+              ? e(EmptyState, { icon:"closet" }, q
+                  ? "Nothing from anyone matching that."
+                  : "No public closet items yet — be the first to mark one Public.")
+              : e("div", { className:"row-list" },
+                  items.map(item => e(ClosetFeedRow, { key:item.id, item, profile, onOpenProfile }))
+                ))
     );
   }
 
@@ -11802,6 +11957,10 @@ function ProfileScreen({ id, viewer, onBack, onOpenProfile, onNameChange, onMess
   const [showCompare, setShowCompare] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [closetItems, setClosetItems] = useState(null); // this account's Public closet items, null while loading
+  // Paged rather than capped. Still not the whole list at once -- these
+  // rows carry full-size photos -- but every piece is reachable.
+  const CLOSET_PAGE = 12;
+  const [closetShown, setClosetShown] = useState(CLOSET_PAGE);
   const [messageError, setMessageError] = useState(null);
   const [messageBusy, setMessageBusy] = useState(false);
   // Blocking (App Store guideline 1.2). The profile is where it belongs:
@@ -11960,12 +12119,20 @@ function ProfileScreen({ id, viewer, onBack, onOpenProfile, onNameChange, onMess
     (closetItems && closetItems.length > 0) ? e("div", { style:{ margin:"14px 0" } },
       e("div", { className:"eyebrow", style:{ marginBottom:8 } }, isMe ? "Your public closet items" : displayName + "’s closet"),
       e("div", { className:"row-list" },
-        closetItems.slice(0, 6).map(item => e("div", { key:item.id, className:"row-list-item" },
+        // Was .slice(0, 6) with nothing to click: a closet of thirty
+        // showed six and silently dropped the rest, and the Closets space
+        // now sends people here specifically to see the whole thing.
+        closetItems.slice(0, closetShown).map(item => e("div", { key:item.id, className:"row-list-item" },
           item.photo ? e("img", { src:item.photo, alt:"", className:"zoomable", style:{ width:56, height:56, borderRadius:10, objectFit:"cover", flexShrink:0 }, onClick: () => openPhoto(item.photo, item.description + " · " + displayName) })
             : e("span", { style:{ width:56, height:56, borderRadius:10, background:"var(--paper-raised)", border:"1px solid var(--line)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, color:"var(--ink-soft)" } }, Icon("shirt")),
           e("span", { style:{ flex:1, minWidth:0, fontSize:13.5 } }, item.description)
         ))
-      )
+      ),
+      closetItems.length > closetShown ? e("button", {
+        className:"btn-text", style:{ padding:0, marginTop:10, fontSize:12.5 },
+        onClick: () => setClosetShown(n => n + CLOSET_PAGE)
+      }, "Show " + Math.min(CLOSET_PAGE, closetItems.length - closetShown) + " more of "
+         + closetItems.length) : null
     ) : (isMe && closetItems && closetItems.length === 0) ? e("p", { style:{ fontSize:12, color:"var(--ink-soft)", margin:"14px 0" } },
       "None of your closet items are Public yet — mark one Public from the Closet tab to show it here."
     ) : null,
@@ -13834,7 +14001,7 @@ function App(){
   else if(screen === "color") body = e(ColorScreen, { colorResult, onSaveColor:setColorResult });
   else if(screen === "closet") body = e(ClosetScreen, { closet, setCloset, blend, styleWordBlend:styleBlend, kibbeTypeName, topStyleWords, profile, isPremium, closetFreeLimit, onUpgrade:openPaywall, syncStatus:closetSyncStatus, onRetrySync:retryClosetSync, storageFull:closetStorageFull, outfits, setOutfits });
   else if(screen === "checker") body = e(CheckerScreen, { blend, styleWordBlend:styleBlend, kibbeTypeName, topStyleWords, visitorId: profile ? profile.visitorId : null, authToken: profile ? profile.token : null, isPremium, freeAiReadsLeft, onFreeAiReadUsed: () => setFreeAiReadsLeft(n => Math.max(0, n - 1)), onSignIn: profile ? null : leaveGuestForGate, onUpgrade:openPaywall });
-  else if(screen === "community") body = e(CommunityScreen, { profile, blend, onOpenProfile:openProfile, onSignIn: profile ? null : leaveGuestForGate });
+  else if(screen === "community") body = e(CommunityScreen, { profile, blend, kibbeTypeName, onOpenProfile:openProfile, onSignIn: profile ? null : leaveGuestForGate });
   else if(screen === "notifications") body = e(NotificationsScreen, { profile, onBack:()=>goTo("home"), onOpenProfile:openProfile, onOpenConversation:openConversation, onOpenPost:openPost });
   else if(screen === "inbox") body = e(InboxScreen, { profile, onBack:()=>goTo("home"), onOpenConversation:openConversation });
 

@@ -20,6 +20,23 @@ wrong one. (There was a July `index.html` loose in Downloads on deploy day,
 | Date | Commit | File | Bytes | md5 | What shipped |
 |---|---|---|---|---|---|
 | 2026-12-13 | `0f5249f` | `web/index.html` | 778,137 | `149bf1c5c725f9c8c4263ed29d58664c` | Seven commits in one upload: the result screen drops percentage breakdowns and gains the type guide (`fce01ad`); the quiz leads with three style-language openers (`a12b492`); questions 1–12 reworded one at a time and part one cut to eight (`d6c68ec`, `269d7c9`); the colour quiz becomes photo-only (`aaed409`); Home simplified to the result plus Today's outfit, with closet seeding (`757c7f5`); Style-ME rebuilt around Lorey and one photo (`0f5249f`). |
+| 2026-12-14 | `c7a53ed` | 10 files, via cPanel Git | — | — | First git deploy. Profile reachable again from the top bar (`3b61e20`); the "You're a <type>" hero gone from Home (`bff16e3`); account-level hide so a whole account can be switched off everywhere at once, with the Accounts tab in admin.html (`c7a53ed`). |
+
+## How to deploy: cPanel Git, not File Manager
+
+`.cpanel.yml` in this repo already copies `index.html`, `admin.html`,
+`api/`, `includes/` and everything else to `public_html`, and the GitHub
+remote is live. So a deploy is:
+
+1. Push to `origin/main`.
+2. cPanel -> **Git Version Control** -> **Manage** -> **Update from Remote**.
+3. **Deploy HEAD Commit**.
+
+**Do not upload files by hand.** It was done that way on 2026-12-13 because
+nobody checked whether `.cpanel.yml` existed. It is slower, it deploys one
+file at a time when a change touches ten, and the Downloads folder had a
+five-month-old `index.html` in it the whole time, one mis-click from
+production. Git deploys every changed file together or not at all.
 
 ## Verifying a deploy
 
