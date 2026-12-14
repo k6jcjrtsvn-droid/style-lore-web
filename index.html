@@ -1252,6 +1252,12 @@
   .profile-stat{ display:flex; flex-direction:column; align-items:flex-start; }
   .profile-stat b{ font-size:15px; font-weight:700; }
   .profile-stat span{ font-size:10.5px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.06em; }
+  /* Followers / Following are buttons: same look as the plain stat beside
+     them, but tappable, and visibly dead at zero so nobody taps into an
+     empty sheet. */
+  .profile-stat-btn{ background:none; border:0; padding:0; font:inherit; color:inherit; cursor:pointer; text-align:left; }
+  .profile-stat-btn:disabled{ cursor:default; }
+  .profile-stat-btn:not(:disabled):hover b{ color:var(--accent); }
 
   .avatar-picker{
     width:88px; height:88px; border-radius:50%;
@@ -5795,6 +5801,19 @@ const Api = {
   },
   async getFollowers(id){
     const r = await fetch("/api/follows?followingId="+encodeURIComponent(id));
+    if(!r.ok) return [];
+    return r.json();
+  },
+  /* The same two edges, but as people: [{id, name, avatarUrl}].
+     One query server-side — the follows table has stored names all
+     along — rather than one profile request per row. */
+  async getFollowersDetail(id){
+    const r = await fetch("/api/follows?detail=1&followingId="+encodeURIComponent(id));
+    if(!r.ok) return [];
+    return r.json();
+  },
+  async getFollowsDetail(id){
+    const r = await fetch("/api/follows?detail=1&followerId="+encodeURIComponent(id));
     if(!r.ok) return [];
     return r.json();
   },
@@ -11952,6 +11971,8 @@ function ProfileScreen({ id, viewer, onBack, onOpenProfile, onNameChange, onMess
   const [posts, setPosts] = useState(null);
   const [followerIds, setFollowerIds] = useState(null); // Set|null
   const [followingCount, setFollowingCount] = useState(null);
+  // "followers" | "following" | null — which list sheet is open.
+  const [followList, setFollowList] = useState(null);
   const [followBusy, setFollowBusy] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
@@ -12057,10 +12078,28 @@ function ProfileScreen({ id, viewer, onBack, onOpenProfile, onNameChange, onMess
         (profileRow && profileRow.bio)
           ? e("p", { className:"profile-bio" }, profileRow.bio)
           : e("p", { className:"profile-bio-empty" }, isMe ? "Add a bio to tell people about your style." : "No bio yet."),
+        /* Followers and Following are buttons now. They were plain text,
+           which is the one thing nobody expects of a follower count --
+           and with no way to open either list, the follow graph could not
+           be walked at all. Posts stays a plain stat: the posts are
+           already listed further down this same screen.
+
+           Disabled until the count has loaded, and when it is zero, so a
+           tap never opens an empty sheet. */
         e("div", { className:"profile-stats" },
           e("div", { className:"profile-stat" }, e("b", null, posts === null ? "—" : posts.length), e("span", null, "Posts")),
-          e("div", { className:"profile-stat" }, e("b", null, followerIds === null ? "—" : followerIds.size), e("span", null, "Followers")),
-          e("div", { className:"profile-stat" }, e("b", null, followingCount === null ? "—" : followingCount), e("span", null, "Following"))
+          e("button", {
+            type:"button", className:"profile-stat profile-stat-btn",
+            disabled: followerIds === null || followerIds.size === 0,
+            "aria-label": followerIds ? "See followers" : "Followers, still loading",
+            onClick: () => setFollowList("followers")
+          }, e("b", null, followerIds === null ? "—" : followerIds.size), e("span", null, "Followers")),
+          e("button", {
+            type:"button", className:"profile-stat profile-stat-btn",
+            disabled: followingCount === null || followingCount === 0,
+            "aria-label": followingCount === null ? "Following, still loading" : "See who they follow",
+            onClick: () => setFollowList("following")
+          }, e("b", null, followingCount === null ? "—" : followingCount), e("span", null, "Following"))
         ),
         e("div", { style:{ display:"flex", gap:8, flexWrap:"wrap" } },
           isMe
@@ -12147,6 +12186,11 @@ function ProfileScreen({ id, viewer, onBack, onOpenProfile, onNameChange, onMess
             onPatch: patch => setPosts(prev => prev ? prev.map(x => x.id===p.id ? Object.assign({}, x, patch) : x) : prev),
             onRemove: () => setPosts(prev => prev ? prev.filter(x => x.id !== p.id) : prev),
           }))),
+
+    followList ? e(FollowListSheet, {
+      viewer, subjectId: id, subjectName: displayName, mode: followList,
+      onOpenProfile, onClose: () => setFollowList(null)
+    }) : null,
 
     showEdit ? e(EditProfileSheet, {
       viewer,
@@ -12324,6 +12368,83 @@ function EditProfileSheet({ viewer, currentProfile, onSaved, onClose }){
    people cannot find again is a block they cannot lift, so this list is
    reachable from Home alongside "Delete my account".
 ===================================================================== */
+/* Who follows this person, and who they follow.
+ *
+ *  The profile showed both numbers and neither was tappable, which is the
+ *  one thing everybody expects a follower count to do. The counts were
+ *  also the end of the line for discovery: there was no way to walk the
+ *  follow graph at all, so the only route to a new person was a post
+ *  happening to appear in your feed.
+ *
+ *  Tapping a row opens that profile, which closes this sheet -- otherwise
+ *  you end up with a profile behind a sheet listing people from a
+ *  different profile. */
+function FollowListSheet({ viewer, subjectId, subjectName, mode, onOpenProfile, onClose }){
+  const dialogRef = useDialog(onClose);
+  useBackClose(onClose);
+  const [rows, setRows] = useState(null);
+  const [q, setQ] = useState("");
+  const isMe = subjectId === (viewer && viewer.visitorId);
+  const title = mode === "followers" ? "Followers" : "Following";
+
+  useEffect(() => {
+    let gone = false;
+    const load = mode === "followers" ? Api.getFollowersDetail : Api.getFollowsDetail;
+    load(subjectId).then(r => { if(!gone) setRows(r || []); })
+      .catch(() => { if(!gone) setRows([]); });
+    return () => { gone = true; };
+  }, [subjectId, mode]);
+
+  const term = q.trim().toLowerCase();
+  const shown = (rows || []).filter(r => !term || (r.name || "").toLowerCase().indexOf(term) >= 0);
+
+  function open(id){
+    onClose();
+    if(onOpenProfile) onOpenProfile(id);
+  }
+
+  const empty = mode === "followers"
+    ? (isMe ? "Nobody follows you yet. Posting in Community is how people find you."
+            : "No followers yet.")
+    : (isMe ? "You're not following anyone yet. Tap a name on any post to see their profile."
+            : "Not following anyone yet.");
+
+  return e("div", { className:"sheet-backdrop", onClick:onClose },
+    e("div", { className:"sheet", ref:dialogRef, role:"dialog", "aria-modal":"true", onClick: ev=>ev.stopPropagation() },
+      e("div", { className:"sheet-handle" }),
+      e("div", { className:"sheet-head" },
+        e("h2", { className:"display", style:{ fontSize:20, fontWeight:700 } },
+          title + (rows ? " \u00b7 " + rows.length : "")),
+        e("button", { className:"close-btn", onClick:onClose, "aria-label":"Close" }, Icon("x"))
+      ),
+      !isMe && subjectName ? e("p", { style:{ fontSize:13, color:"var(--ink-soft)", marginBottom:12 } },
+        mode === "followers" ? "People who follow " + subjectName + "." : subjectName + " follows these people.") : null,
+
+      // Only worth a search box once the list is long enough to scroll.
+      (rows && rows.length > 8) ? e("div", { className:"field", style:{ marginBottom:12 } },
+        e("input", { type:"search", value:q, maxLength:40, placeholder:"Search " + title.toLowerCase(),
+          "aria-label":"Search " + title.toLowerCase(), onChange: ev => setQ(ev.target.value) })
+      ) : null,
+
+      rows === null
+        ? e("p", { style:{ fontSize:13, color:"var(--ink-soft)" } }, "Loading\u2026")
+        : rows.length === 0
+          ? e("p", { style:{ fontSize:13, color:"var(--ink-soft)" } }, empty)
+          : shown.length === 0
+            ? e("p", { style:{ fontSize:13, color:"var(--ink-soft)" } }, "Nobody matching that.")
+            : e("div", null, shown.map(r => e("button", {
+                key:r.id, type:"button", className:"blocked-row",
+                style:{ width:"100%", textAlign:"left", background:"none", border:0, cursor:"pointer" },
+                onClick: () => open(r.id)
+              },
+                e(Avatar, { url:r.avatarUrl, name:r.name, size:36 }),
+                e("span", { className:"blocked-name" }, r.name),
+                e("span", { style:{ color:"var(--ink-soft)", flexShrink:0 } }, "\u203a")
+              )))
+    )
+  );
+}
+
 function BlockedAccountsSheet({ viewer, onClose }){
   const dialogRef = useDialog(onClose);
   useBackClose(onClose);
