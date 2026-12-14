@@ -47,13 +47,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $itemId  = (string)($_GET['itemId'] ?? '');
     if ($ownerId === '' || $itemId === '') error_response('Missing item.', 400);
 
+    // A tip written by a blocked or admin-hidden account disappears with
+    // the account, the same as their posts and comments do.
+    //
+    // The viewer is optional here, exactly as in closet_feed.php: without
+    // one there is nobody whose blocks to apply, and hidden accounts are
+    // filtered either way. Read from the query string rather than reusing
+    // $visitorId, which belongs to the POST branch below and is not set
+    // on this path.
+    $viewerId = (string)($_GET['viewerId'] ?? '');
+    $suppressed = suppressed_ids($pdo, $viewerId !== '' ? $viewerId : null);
+    $suppressSql = blocked_filter_sql($suppressed, 'author_id');
     $st = $pdo->prepare(
         'SELECT id, author_id, author_name, author_avatar_url, text, created_at
            FROM closet_item_tips
-          WHERE owner_id = ? AND item_id = ? AND hidden = 0
+          WHERE owner_id = ? AND item_id = ? AND hidden = 0' . $suppressSql . '
           ORDER BY created_at ASC LIMIT 100'
     );
-    $st->execute([$ownerId, $itemId]);
+    $st->execute(array_merge([$ownerId, $itemId], $suppressed));
     $tips = array_map(fn($r) => [
         'id' => $r['id'],
         'authorId' => $r['author_id'],

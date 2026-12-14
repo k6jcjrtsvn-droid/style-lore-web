@@ -35,7 +35,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     // which the client already renders as "This post isn't here any more" —
     // the same thing it shows for a deleted post, and deliberately so: a
     // block should not announce itself to the person who was blocked.
-    $blocked = blocked_ids($pdo, $viewerId);
+    // suppressed_ids, not blocked_ids: blocked accounts AND admin-hidden
+    // ones, filtered in the same place so neither can be forgotten.
+    $blocked = suppressed_ids($pdo, $viewerId);
     $blockSql = blocked_filter_sql($blocked, 'author_id');
 
     /* Room filters. Both id sets are closed — twelve seasons, thirteen

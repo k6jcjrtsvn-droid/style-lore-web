@@ -7,6 +7,20 @@ $id = (string)($_GET['id'] ?? '');
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     ensure_color_result_column($pdo);
     ensure_figure_column($pdo);
+    // An admin-hidden account answers byte-for-byte as an account with no
+    // profile row does -- the same 200 and the same exists:false payload
+    // the client already knows how to render. Not a 404 and not a new
+    // error shape: either would tell the caller the account is really
+    // there and was switched off, which is a fact about moderation that
+    // no public endpoint should hand out, and would send the client down
+    // a path it has never been down.
+    if (account_is_hidden($pdo, $id)) {
+        json_response([
+            'id' => $id, 'name' => null, 'bio' => '', 'avatarUrl' => null,
+            'kibbeTypeName' => null, 'styleWords' => [], 'kibbeResult' => null,
+            'styleBlend' => null, 'figure' => null, 'exists' => false,
+        ]);
+    }
     $stmt = $pdo->prepare('SELECT id, name, bio, avatar_url, kibbe_type_name, style_words, kibbe_result_json, style_blend_json, color_result_json, figure_json FROM profiles WHERE id = ?');
     $stmt->execute([$id]);
     $existing = $stmt->fetch();

@@ -73,6 +73,8 @@
   .pill{ display:inline-block; font-size:11px; text-transform:uppercase; letter-spacing:.06em;
          font-weight:600; border-radius:999px; padding:3px 9px; margin-left:6px;
          border:1px solid var(--line); color:var(--ink-soft); }
+  /* A hidden account, still listed so it can be switched back on. */
+  .card.is-hidden{ opacity:.55; }
   .pill.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
   .pill.off{ background:var(--danger); border-color:var(--danger); color:#fff; }
   .kv{ font-size:13px; color:var(--ink-soft); line-height:1.7; }
@@ -120,6 +122,7 @@
         <button id="tab-posts" class="tab is-on" data-kind="posts">Posts</button>
         <button id="tab-comments" class="tab" data-kind="comments">Comments</button>
         <button id="tab-closets" class="tab" data-kind="closets">Closets</button>
+        <button id="tab-accounts" class="tab" data-kind="accounts">Accounts</button>
         <button id="tab-funnel" class="tab" data-kind="funnel">Funnel</button>
         <button id="tab-find" class="tab" data-kind="find">Find a person</button>
         <button id="tab-money" class="tab" data-kind="money">Money</button>
@@ -151,6 +154,7 @@
   var findSegment = "";
   // Closets tab: the owner filter, kept across tab switches like findQuery.
   var closetOwner = "";
+  var accountQ = "";
 
   /* The secret is a 32-character alphanumeric token, so anything outside
      printable ASCII got there by accident: a zero-width space or a
@@ -280,6 +284,74 @@
   // public profile, closet tips and post comments. It does NOT remove it from
   // the owner's own closet, and it is not a delete: the row and the photo stay
   // and "Show it again" puts it back.
+  /* Switching a whole account off.
+   *
+   *  One flag hides the profile, the posts, the comments, the closet
+   *  items, the closet tips, the stories, the follower lists and the
+   *  featured slot, because every one of those reads goes through
+   *  suppressed_ids() server-side. Nothing is deleted -- the rows stay
+   *  put, which is both the backup and the undo.
+   *
+   *  This is for testers, spam signups and accounts being dealt with.
+   *  Real deletion is account_delete.php and is not reachable from here,
+   *  on purpose: the irreversible thing should not be one tap away from
+   *  the reversible one. */
+  function renderAccounts(data){
+    var head =
+      '<div class="card">' +
+        '<div class="card-head"><b>Accounts</b></div>' +
+        '<div class="meta">Hiding an account removes it from everywhere at once \u2014 ' +
+          'profile, posts, comments, public closet, tips, stories, follower lists and ' +
+          'featured. <b>Nothing is deleted</b>: the data stays in the database, so this ' +
+          'is the backup and the undo at the same time. Use it for testers and spam; ' +
+          'permanent deletion is deliberately not on this page.</div>' +
+        '<div style="display:flex; gap:8px; margin-top:10px;">' +
+          '<input id="account-q" placeholder="Search by name, email, or account id" ' +
+            'autocomplete="off" spellcheck="false" value="' + esc(accountQ) + '">' +
+          '<button class="btn-ghost" id="account-go">Search</button>' +
+        '</div>' +
+      '</div>';
+    if(data === null) return head;
+
+    // Same guard as the Closets tab: a response that is not the array this
+    // branch returns means the live admin_moderation.php predates it.
+    if(Object.prototype.toString.call(data) !== "[object Array]"){
+      return head + '<div class="empty">The server did not answer with an account list, ' +
+        'which means <b>api/admin_moderation.php</b> on the live site is still the old ' +
+        'version. Upload it and reload.</div>';
+    }
+    if(!data.length){
+      return head + '<div class="empty">' +
+        (accountQ ? 'Nobody matches \u201c' + esc(accountQ) + '\u201d.' : 'No accounts yet.') +
+        '</div>';
+    }
+    var hiddenCount = data.filter(function(a){ return a.adminHidden; }).length;
+    return head +
+      '<div class="meta" style="margin:10px 0;">' + data.length +
+        (data.length === 1 ? ' account' : ' accounts') +
+        (hiddenCount ? ' \u00b7 ' + hiddenCount + ' hidden' : '') + '</div>' +
+      data.map(function(a){
+        // data-id goes on the CARD, not the button: the click handler
+        // reads ev.target.closest(".card").getAttribute("data-id"), the
+        // same as every other tab. Putting it on the button sent
+        // accountId: null and the hide silently did nothing.
+        return '<div class="card' + (a.adminHidden ? ' is-hidden' : '') +
+          '" data-id="' + esc(a.id) + '">' +
+          '<div class="card-head"><b>' + esc(a.name || "(no profile name)") + '</b>' +
+            (a.adminHidden ? ' <span class="pill">hidden</span>' : '') + '</div>' +
+          '<div class="meta">' + esc(a.email) + '</div>' +
+          '<div class="meta">' + a.posts + ' posts \u00b7 ' + a.comments +
+            ' comments \u00b7 ' + a.closetItems + ' closet items</div>' +
+          '<div class="meta" style="opacity:.6;">' + esc(a.id) + '</div>' +
+          '<div class="actions">' +
+            (a.adminHidden
+              ? '<button class="btn-ghost" data-action="unhide">Show again</button>'
+              : '<button class="btn-danger" data-action="hide">Hide everywhere</button>') +
+          '</div>' +
+        '</div>';
+      }).join("");
+  }
+
   function renderClosets(data){
     var head =
       '<div class="card">' +
@@ -740,6 +812,22 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
       }
       return;
     }
+    if(wanted === "accounts"){
+      try{
+        var au = "/api/admin/moderation?type=accounts" +
+          (accountQ ? "&q=" + encodeURIComponent(accountQ) : "");
+        var ar = await fetch(au, { headers:{ "X-Admin-Secret": secret() } });
+        if(ar.status === 401){ lock(rejectedMessage()); return; }
+        if(!ar.ok) throw new Error("Server said " + ar.status);
+        var ad = await ar.json();
+        if(wanted !== kind) return;
+        list.innerHTML = renderAccounts(ad);
+      }catch(err){
+        list.innerHTML = renderAccounts(null) +
+          '<div class="empty">Couldn\'t load the accounts \u2014 ' + esc(err.message) + '</div>';
+      }
+      return;
+    }
     if(wanted === "money"){
       try{
         var mr = await fetch("/api/admin/money", { headers:{ "X-Admin-Secret": secret() } });
@@ -790,6 +878,7 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
     try{
       var payload = kind === "comments" ? { commentId: Number(id), action: action }
                   : kind === "closets"  ? { closetItemId: id, action: action }
+                  : kind === "accounts" ? { accountId: id, action: action }
                   : { postId: id, action: action };
       var r = await fetch("/api/admin/moderation", {
         method: "POST",
@@ -817,10 +906,16 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
     closetOwner = input ? input.value.trim() : "";
     load();
   }
+  function runAccountSearch(){
+    var input = document.getElementById("account-q");
+    accountQ = input ? input.value.trim() : "";
+    load();
+  }
 
   list.addEventListener("click", function(ev){
     if(ev.target.id === "find-go"){ runFind(); return; }
     if(ev.target.id === "closet-go"){ runClosetFilter(); return; }
+    if(ev.target.id === "account-go"){ runAccountSearch(); return; }
     if(ev.target.id === "find-seg-quiz"){ findQuery = ""; findSegment = "quiz-no-post"; load(); return; }
     if(ev.target.id === "money-save"){ saveMoney(ev.target); return; }
     if(ev.target.id === "money-refresh"){ load(); return; }
@@ -833,6 +928,7 @@ made_tile("Monthly run rate", money(h.runRateProfit, true),
   list.addEventListener("keydown", function(ev){
     if(ev.target.id === "find-q" && ev.key === "Enter"){ ev.preventDefault(); runFind(); }
     if(ev.target.id === "closet-q" && ev.key === "Enter"){ ev.preventDefault(); runClosetFilter(); }
+    if(ev.target.id === "account-q" && ev.key === "Enter"){ ev.preventDefault(); runAccountSearch(); }
   });
 
   Array.prototype.forEach.call(document.querySelectorAll(".tab"), function(tab){

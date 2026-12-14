@@ -202,12 +202,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     }, $rows));
 }
 
+/* GET ?type=accounts&q=<name, email or id> -> matching accounts with
+ * their current hidden state and a count of what they have posted, so an
+ * admin can confirm they are switching off the right person before they
+ * do it. Mirrors the closet owner search below it. */
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && (string)($_GET['type'] ?? '') === 'accounts') {
+    ensure_account_hidden_column($pdo);
+    $q = trim((string)($_GET['q'] ?? ''));
+    $params = [];
+    $where = '';
+    if ($q !== '') {
+        $like = '%' . $q . '%';
+        $where = " WHERE (COALESCE(p.name, '') LIKE ? OR a.email LIKE ? OR a.id = ?)";
+        $params = [$like, $like, $q];
+    }
+    $stmt = $pdo->prepare(
+        "SELECT a.id, a.email, a.admin_hidden, p.name,
+                (SELECT COUNT(*) FROM posts WHERE author_id = a.id) AS posts,
+                (SELECT COUNT(*) FROM comments WHERE author_id = a.id) AS comments,
+                (SELECT COUNT(*) FROM closet_items WHERE account_id = a.id AND deleted_at IS NULL) AS closet_items
+           FROM accounts a
+           LEFT JOIN profiles p ON p.id = a.id" . $where . "
+          ORDER BY a.admin_hidden DESC, COALESCE(p.name, a.email) ASC
+          LIMIT 100"
+    );
+    $stmt->execute($params);
+    json_response(array_map(function ($r) {
+        return [
+            'id' => $r['id'],
+            'name' => $r['name'] ?: null,
+            'email' => $r['email'],
+            'adminHidden' => (int)$r['admin_hidden'] === 1,
+            'posts' => (int)$r['posts'],
+            'comments' => (int)$r['comments'],
+            'closetItems' => (int)$r['closet_items'],
+        ];
+    }, $stmt->fetchAll()));
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $body = request_json();
     $postId = (string)($body['postId'] ?? '');
     $commentId = isset($body['commentId']) ? (int)$body['commentId'] : 0;
     $action = (string)($body['action'] ?? '');
     $closetItemId = (string)($body['closetItemId'] ?? '');
+    $accountId = (string)($body['accountId'] ?? '');
+
+    /* Switch a whole account off, or back on.
+     *
+     *  One flag, and the account stops appearing everywhere at once --
+     *  profile, posts, comments, closet items, closet tips, stories,
+     *  follower lists, featured. Every one of those reads goes through
+     *  suppressed_ids() (helpers.php), so this is a single switch rather
+     *  than a sweep the admin has to remember to finish.
+     *
+     *  Nothing is deleted. The rows stay exactly where they are, which is
+     *  what makes it reversible and means there is no export to keep. For
+     *  real deletion there is account_delete.php, which is a different
+     *  and irreversible thing. */
+    if ($accountId !== '') {
+        if (!in_array($action, ['hide', 'unhide'], true)) {
+            error_response('Missing or invalid action.', 400);
+        }
+        ensure_account_hidden_column($pdo);
+        $hidden = $action === 'hide' ? 1 : 0;
+        $stmt = $pdo->prepare('UPDATE accounts SET admin_hidden = ? WHERE id = ?');
+        $stmt->execute([$hidden, $accountId]);
+        if ($stmt->rowCount() === 0) {
+            // Either the id is wrong or it already held that value. Check,
+            // rather than reporting a success that changed nothing.
+            $exists = $pdo->prepare('SELECT admin_hidden FROM accounts WHERE id = ?');
+            $exists->execute([$accountId]);
+            if ($exists->fetch() === false) error_response('No account with that id.', 404);
+        }
+        json_response(['ok' => true, 'accountId' => $accountId, 'adminHidden' => $hidden === 1]);
+    }
 
     if ($closetItemId !== '') {
         // 'unhide' rather than 'dismiss': there are no closet reports to

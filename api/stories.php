@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     // api/user_block.php), so this is belt and braces — but a story is the
     // one thing that would otherwise reappear if a follow row survived.
     ensure_block_schema($pdo);
-    $blocked = blocked_ids($pdo, $visitorId);
+    $blocked = suppressed_ids($pdo, $visitorId);
     if ($blocked) {
         $authorIds = array_values(array_diff($authorIds, $blocked));
         if (!$authorIds) json_response([]);

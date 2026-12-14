@@ -1368,7 +1368,7 @@ function post_to_public(PDO $pdo, array $row, ?string $viewerId = null): array {
     // are dropped here rather than in every caller, so blocking works the
     // same on the feed, on a profile and on a single post opened from a
     // notification. Reported-and-hidden comments go the same way.
-    $blocked = blocked_ids($pdo, $viewerId);
+    $blocked = suppressed_ids($pdo, $viewerId);
     $commentBlockSql = blocked_filter_sql($blocked, 'author_id');
     try {
         $commentsStmt = $pdo->prepare(
@@ -1782,6 +1782,61 @@ function ensure_block_schema(PDO $pdo): void {
  *  they blocked, and people who blocked them. Cached per request — the
  *  feed calls this once per post otherwise. Returns [] for a signed-out
  *  viewer, which is correct: there is no one to hide from. */
+/* An account switched off by an admin.
+ *
+ *  Hiding, not deleting. A tester account, a spam signup or an account
+ *  being dealt with should stop appearing everywhere at once -- profile,
+ *  posts, comments, closet, stories, follows, featured -- but the rows
+ *  stay in the database. That makes the switch reversible, and it means
+ *  the backup is simply the data still sitting there, with nothing to
+ *  export and nothing to restore from.
+ *
+ *  Deliberately NOT a sync column and NOT exposed on any public read: a
+ *  device must never be able to set, clear or see it. Same reasoning as
+ *  closet_items.admin_hidden (see ensure_closet_columns above). */
+function ensure_account_hidden_column(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    try { $pdo->exec('ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_hidden TINYINT(1) NOT NULL DEFAULT 0'); }
+    catch (Throwable $e) { error_log('ensure_account_hidden_column: ' . $e->getMessage()); }
+    $done = true;
+}
+
+/** Every hidden account id. Cached per request -- this is read by most
+ *  public endpoints and the list is tiny. */
+function hidden_account_ids(PDO $pdo): array {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+    ensure_account_hidden_column($pdo);
+    $out = [];
+    try {
+        $stmt = $pdo->query('SELECT id FROM accounts WHERE admin_hidden = 1');
+        $out = array_values(array_filter(array_column($stmt->fetchAll(), 'id'), 'strlen'));
+    } catch (Throwable $e) { error_log('hidden_account_ids: ' . $e->getMessage()); }
+    return $cache = $out;
+}
+
+/** True when this account has been hidden by an admin. For the single-row
+ *  reads (a profile) where a feed filter does not apply. */
+function account_is_hidden(PDO $pdo, ?string $id): bool {
+    if ($id === null || $id === '') return false;
+    return in_array($id, hidden_account_ids($pdo), true);
+}
+
+/* Everyone this viewer should not see: the accounts they have blocked or
+ * been blocked by, plus every admin-hidden account.
+ *
+ * Endpoints call THIS rather than blocked_ids(), so a new feed cannot
+ * accidentally honour blocks while leaking hidden accounts -- the two were
+ * always going to be filtered in the same place, and keeping them in one
+ * list means there is one thing to remember instead of two. */
+function suppressed_ids(PDO $pdo, ?string $viewerId): array {
+    return array_values(array_unique(array_merge(
+        blocked_ids($pdo, $viewerId),
+        hidden_account_ids($pdo)
+    )));
+}
+
 function blocked_ids(PDO $pdo, ?string $viewerId): array {
     if ($viewerId === null || $viewerId === '') return [];
     static $cache = [];

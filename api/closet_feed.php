@@ -20,7 +20,7 @@ if ($limit <= 0 || $limit > 200) $limit = 50;
 // Unauthenticated, like the rest of this endpoint — viewerId only decides
 // whose blocked accounts to leave out, and the feed is public either way.
 $viewerId = isset($_GET['viewerId']) ? (string)$_GET['viewerId'] : null;
-$blocked = blocked_ids($pdo, $viewerId);
+$blocked = suppressed_ids($pdo, $viewerId);
 $blockSql = blocked_filter_sql($blocked, 'account_id');
 
 $stmt = $pdo->prepare(

@@ -7,17 +7,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $followerId = (string)($_GET['followerId'] ?? '');
     $followingId = (string)($_GET['followingId'] ?? '');
 
+    // A hidden account should not show up in anyone's follower or
+    // following list either -- that is a name and a link to a profile
+    // that no longer loads.
+    $hidden = hidden_account_ids($pdo);
     if ($followerId !== '') {
         // Who does this person follow?
         $stmt = $pdo->prepare('SELECT following_id FROM follows WHERE follower_id = ?');
         $stmt->execute([$followerId]);
-        json_response(array_column($stmt->fetchAll(), 'following_id'));
+        $ids = array_column($stmt->fetchAll(), 'following_id');
+        json_response(array_values(array_diff($ids, $hidden)));
     }
     if ($followingId !== '') {
         // Who follows this person?
         $stmt = $pdo->prepare('SELECT follower_id FROM follows WHERE following_id = ?');
         $stmt->execute([$followingId]);
-        json_response(array_column($stmt->fetchAll(), 'follower_id'));
+        $ids = array_column($stmt->fetchAll(), 'follower_id');
+        json_response(array_values(array_diff($ids, $hidden)));
     }
     json_response([]);
 }

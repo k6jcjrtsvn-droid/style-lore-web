@@ -84,7 +84,7 @@ if ($viewerId !== null) try {
     ensure_poll_schema($pdo);
     ensure_post_season_column($pdo);
     ensure_block_schema($pdo);
-    $blocked = blocked_ids($pdo, $viewerId);
+    $blocked = suppressed_ids($pdo, $viewerId);
     $blockSql = blocked_filter_sql($blocked, 'p.author_id');
     $params = [];
     $viewerSql = '';
