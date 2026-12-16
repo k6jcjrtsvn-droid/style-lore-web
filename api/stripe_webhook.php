@@ -30,21 +30,6 @@ ensure_stripe_columns($pdo);
 $type = $event['type'];
 $obj = $event['data']['object'] ?? [];
 
-function apply_subscription(PDO $pdo, array $sub): string {
-    $accountId = (string)($sub['metadata']['account_id'] ?? '');
-    $customer = is_array($sub['customer'] ?? null) ? ($sub['customer']['id'] ?? '') : (string)($sub['customer'] ?? '');
-    if ($accountId === '' && $customer !== '') $accountId = stripe_account_for_customer($pdo, $customer) ?? '';
-    if ($accountId === '') return 'skipped: no account id';
-    $status = (string)($sub['status'] ?? '');
-    $active = in_array($status, ['active', 'trialing', 'past_due'], true) && empty($sub['ended_at']);
-    $periodEnd = (int)($sub['current_period_end'] ?? 0);
-    if (!$periodEnd && !empty($sub['items']['data'][0]['current_period_end'])) $periodEnd = (int)$sub['items']['data'][0]['current_period_end'];
-    $expiresMs = $periodEnd ? $periodEnd * 1000 : null;
-    $priceId = (string)($sub['items']['data'][0]['price']['id'] ?? 'stripe');
-    stripe_upsert_subscription($pdo, $accountId, $active ? 1 : 0, 'stripe:' . $priceId, $expiresMs, $customer, (string)($sub['id'] ?? ''));
-    return ($active ? 'premium on' : 'premium off') . ' for ' . $accountId;
-}
-
 $result = 'ignored';
 try {
     if ($type === 'checkout.session.completed') {
@@ -56,17 +41,17 @@ try {
             $sub = $subId ? stripe_request('GET', '/v1/subscriptions/' . rawurlencode($subId)) : null;
             if (is_array($sub) && !empty($sub['id'])) {
                 if (empty($sub['metadata']['account_id'])) $sub['metadata']['account_id'] = $accountId;
-                $result = apply_subscription($pdo, $sub);
+                $result = stripe_apply_subscription($pdo, $sub);
             } else {
                 stripe_upsert_subscription($pdo, $accountId, 1, 'stripe', null, $customer, $subId);
                 $result = 'premium on (no period end yet) for ' . $accountId;
             }
         } else $result = 'skipped: no client_reference_id';
     } elseif (in_array($type, ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'], true)) {
-        $result = apply_subscription($pdo, $obj);
+        $result = stripe_apply_subscription($pdo, $obj);
     } elseif ($type === 'invoice.paid') {
         $subId = (string)($obj['subscription'] ?? ($obj['parent']['subscription_details']['subscription'] ?? ''));
-        if ($subId) { $sub = stripe_request('GET', '/v1/subscriptions/' . rawurlencode($subId)); if (is_array($sub) && !empty($sub['id'])) $result = apply_subscription($pdo, $sub); }
+        if ($subId) { $sub = stripe_request('GET', '/v1/subscriptions/' . rawurlencode($subId)); if (is_array($sub) && !empty($sub['id'])) $result = stripe_apply_subscription($pdo, $sub); }
     }
 } catch (Throwable $e) {
     error_log('Stripe webhook ' . $type . ': ' . $e->getMessage());

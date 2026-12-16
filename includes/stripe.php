@@ -63,6 +63,56 @@ function stripe_account_for_customer(PDO $pdo, string $customer): ?string {
     catch (Throwable $e) { return null; }
 }
 
+/* Read one Stripe subscription object and write what it means into the
+ * subscriptions table.
+ *
+ *  This lived inside api/stripe_webhook.php until 2026-12-16, when
+ *  cron_stripe_reconcile.php needed exactly the same reading. Two copies of
+ *  "what counts as premium" would have been a slow-motion bug: the webhook
+ *  and the reconciler would disagree the first time one of them was edited,
+ *  and the reconciler would then spend every run undoing the webhook. One
+ *  function, both callers.
+ *
+ *  past_due counts as active on purpose -- Stripe retries a failed payment
+ *  for days, and cutting someone off the hour their card blips is worse
+ *  than carrying them until Stripe gives up and moves them to canceled. */
+function stripe_apply_subscription(PDO $pdo, array $sub): string {
+    $accountId = (string)($sub['metadata']['account_id'] ?? '');
+    $customer = is_array($sub['customer'] ?? null) ? ($sub['customer']['id'] ?? '') : (string)($sub['customer'] ?? '');
+    if ($accountId === '' && $customer !== '') $accountId = stripe_account_for_customer($pdo, $customer) ?? '';
+    if ($accountId === '') return 'skipped: no account id';
+    $status = (string)($sub['status'] ?? '');
+    $active = in_array($status, ['active', 'trialing', 'past_due'], true) && empty($sub['ended_at']);
+    $periodEnd = (int)($sub['current_period_end'] ?? 0);
+    if (!$periodEnd && !empty($sub['items']['data'][0]['current_period_end'])) $periodEnd = (int)$sub['items']['data'][0]['current_period_end'];
+    $expiresMs = $periodEnd ? $periodEnd * 1000 : null;
+    $priceId = (string)($sub['items']['data'][0]['price']['id'] ?? 'stripe');
+    stripe_upsert_subscription($pdo, $accountId, $active ? 1 : 0, 'stripe:' . $priceId, $expiresMs, $customer, (string)($sub['id'] ?? ''));
+    return ($active ? 'premium on' : 'premium off') . ' for ' . $accountId;
+}
+
+/** What stripe_apply_subscription() WOULD write, without writing it. Used by
+ *  the reconciler to decide whether a row actually disagrees with Stripe. */
+function stripe_desired_state(PDO $pdo, array $sub): ?array {
+    $accountId = (string)($sub['metadata']['account_id'] ?? '');
+    $customer = is_array($sub['customer'] ?? null) ? ($sub['customer']['id'] ?? '') : (string)($sub['customer'] ?? '');
+    if ($accountId === '' && $customer !== '') $accountId = stripe_account_for_customer($pdo, $customer) ?? '';
+    if ($accountId === '') return null;
+    $status = (string)($sub['status'] ?? '');
+    $active = in_array($status, ['active', 'trialing', 'past_due'], true) && empty($sub['ended_at']);
+    $periodEnd = (int)($sub['current_period_end'] ?? 0);
+    if (!$periodEnd && !empty($sub['items']['data'][0]['current_period_end'])) $periodEnd = (int)$sub['items']['data'][0]['current_period_end'];
+    return [
+        'account_id' => $accountId,
+        'is_premium' => $active ? 1 : 0,
+        'product_id' => 'stripe:' . (string)($sub['items']['data'][0]['price']['id'] ?? 'stripe'),
+        'expires_at' => $periodEnd ? $periodEnd * 1000 : null,
+        'customer'   => $customer,
+        'sub_id'     => (string)($sub['id'] ?? ''),
+        'status'     => $status,
+    ];
+}
+
 function stripe_upsert_subscription(PDO $pdo, string $accountId, int $isPremium, string $productId, ?int $expiresMs, string $customer, string $subId): void {
     ensure_stripe_columns($pdo);
     $pdo->prepare(
